@@ -19,7 +19,7 @@ Start the [stage](../../README.md), select Agent debugging and register this loc
 2. Point to the moving receipt count beside the paused frame. All amounts are cents. The comparison uses strict greater-than, so equality adds 500 cents. The intended rule is greater-than-or-equal.
 3. Verify the debug order counter advances again. The stop expires after 30 seconds. For a manual fallback run `node live.mjs arm`, `node live.mjs status`, then `node live.mjs resume`. If the lease expired, arm again.
 
-The MCP process sends fixed operations over local HTTP to the rehearsal process. It cannot evaluate expressions or replace code. The probe holds a single synthetic continuation before applying the fee. The main checkout has its own pricing rules.
+The MCP process sends fixed operations over local HTTP to the rehearsal process. It cannot evaluate expressions or replace code. Omitting --control removes the tools, not the access: an agent that can run shell commands can still reach the control API. The probe holds a single synthetic continuation before applying the fee. The main checkout has its own pricing rules.
 
 ## Atto debugger track
 

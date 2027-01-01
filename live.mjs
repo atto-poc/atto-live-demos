@@ -1,24 +1,46 @@
 import http from 'node:http'
-import {readFileSync,mkdirSync,lstatSync} from 'node:fs'
+import net from 'node:net'
+import {createHash} from 'node:crypto'
+import {readFileSync,mkdirSync,lstatSync,unlinkSync} from 'node:fs'
 import {homedir} from 'node:os'
+import {setTimeout as wait} from 'node:timers/promises'
 import {checkout} from './demos/01-hot-upgrade/release.mjs'
 import {probe} from './demos/02-agent-debug/probe.mjs'
 
 const dir = process.env.DEMO_DIR || homedir()+'/.atto-live-demos'
 const socketPath = dir+'/stage.sock'
-const unix = process.env.DEMO_TRANSPORT==='unix'
+const transport = process.env.DEMO_TRANSPORT || 'tcp'
+const unix = transport==='unix'
 const port = Number(process.env.PORT || 7421)
-export function call(action) {
+const maxReply = 1_000_000
+const usage = 'Usage: node live.mjs [serve|watch|status|canary|promote|rollback|arm|resume]'
+
+// Checked on first use so that importers such as the MCP server can report the problem.
+function checkSettings() {
+  // A misspelled transport must not quietly fall back to the open TCP API.
+  if(transport!=='tcp' && !unix) throw Error('DEMO_TRANSPORT must be tcp or unix')
+  if(!Number.isInteger(port) || port<1024 || port>65534) throw Error('PORT must be a whole number from 1024 to 65534')
+}
+export async function call(action) {
+  checkSettings()
+  try { return await request(action) }
+  catch(e) {
+    if(e.code==='ECONNREFUSED'||e.code==='ENOENT') throw Error('No stage at '+(unix?socketPath:'127.0.0.1:'+(port+1))+'. Start it with node live.mjs')
+    throw e
+  }
+}
+function request(action) {
   return new Promise((resolve,reject)=>{
     const r=http.request({...(unix?{socketPath}:{host:'127.0.0.1',port:port+1,headers:{'X-Stage':'1'}}),path:'/'+action,method:'POST',timeout:2000},res=>{
       let body=''
-      res.on('data',chunk=>body+=chunk)
+      res.setEncoding('utf8')
+      res.on('data',chunk=>{body+=chunk;if(body.length>maxReply)r.destroy(Error('Stage reply too large'))})
+      res.on('error',reject)
       res.on('end',()=>{
-        try {
-          const data=JSON.parse(body)
-          if(res.statusCode!==200) throw Error(data.error)
-          resolve(data)
-        } catch(e){reject(e)}
+        let data
+        try {data=JSON.parse(body)} catch {return reject(Error('Unexpected reply. Is another program using this port?'))}
+        if(res.statusCode!==200) return reject(Error(data?.error||'Stage refused the request'))
+        resolve(data)
       })
     })
     r.on('timeout',()=>r.destroy(Error('Stage timeout')))
@@ -26,35 +48,70 @@ export function call(action) {
     r.end()
   })
 }
-function serve() {
+function listen(server,options) {
+  return new Promise((resolve,reject)=>{
+    server.once('error',reject)
+    server.listen(options,()=>{server.off('error',reject);resolve()})
+  })
+}
+// A killed stage leaves its socket file behind. Remove it only when nothing answers.
+function removeStaleSocket() {
+  return new Promise((resolve,reject)=>{
+    const c=net.connect(socketPath)
+    c.once('connect',()=>{c.destroy();reject(Error('A stage is already running at '+socketPath))})
+    c.once('error',e=>{
+      if(e.code!=='ECONNREFUSED' || !lstatSync(socketPath).isSocket()) return reject(e)
+      unlinkSync(socketPath)
+      resolve()
+    })
+  })
+}
+async function listenPrivately(server) {
   mkdirSync(dir,{mode:0o700,recursive:true})
   const info=lstatSync(dir)
-  if(!info.isDirectory() || info.uid!==process.getuid() || (info.mode & 0o077)) throw Error('Use a private DEMO_DIR')
+  if(!info.isDirectory() || info.uid!==process.getuid() || (info.mode & 0o077)) throw Error('DEMO_DIR must be a real directory that you own with mode 700: '+dir)
+  try { await listen(server,{path:socketPath}) }
+  catch(e) {
+    if(e.code!=='EADDRINUSE') throw e
+    await removeStaleSocket()
+    await listen(server,{path:socketPath})
+  }
+}
+// Allow only the page's own inline script and style.
+function contentPolicy(page) {
+  const hash=tag=>"'sha256-"+createHash('sha256').update(page.split('<'+tag+'>')[1].split('</'+tag+'>')[0]).digest('base64')+"'"
+  return "default-src 'none'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src "+hash('script')+'; style-src '+hash('style')
+}
+async function serve() {
+  checkSettings()
   const shop=checkout(), events=[], samples=[]
-  let sent=0, failures=0, received=0
+  let sent=0, failures=0, received=0, lastFailure=null
   function log(message){
     events.unshift(new Date().toISOString().slice(11,19)+'  '+message)
     events.splice(7)
     console.log(events[0])
   }
   const debug=probe(log)
-  const state=()=>({mode:'Node rehearsal',pid:process.pid,...shop.stats(),sent,received,failures,samples,events,debug:debug.inspect()})
+  const state=()=>({mode:'Node rehearsal',pid:process.pid,...shop.stats(),sent,received,failures,lastFailure,samples,events,debug:debug.inspect()})
   const actions=new Map([
     ['status',()=>{}],['canary',()=>shop.route(10)],['promote',()=>shop.route(100)],
-    ['rollback',()=>shop.route(0)],['arm',debug.arm],['resume',debug.resume]
+    ['rollback',()=>shop.route(0)],['arm',()=>debug.arm()],['resume',()=>debug.resume()]
   ])
   const host='127.0.0.1:'+port
-  const page=readFileSync(new URL('./stage.html',import.meta.url))
+  const page=readFileSync(new URL('./stage.html',import.meta.url),'utf8')
+  const policy=contentPolicy(page)
   function handler(web){
     return (req,res)=>{
       res.setHeader('Cache-Control','no-store')
       res.setHeader('X-Frame-Options','DENY')
+      res.setHeader('X-Content-Type-Options','nosniff')
+      res.setHeader('Referrer-Policy','no-referrer')
       res.setHeader('Cross-Origin-Resource-Policy','same-origin')
       if(web && (req.headers.host!==host || (req.headers.origin && req.headers.origin!=='http://'+host))) {
-        res.writeHead(403).end();return
+        res.writeHead(403,{'Content-Type':'text/plain; charset=utf-8'}).end('Open http://'+host+'\n');return
       }
       if(web && req.url==='/' && req.method==='GET'){
-        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(page);return
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':policy}).end(page);return
       }
       const key=req.url.slice(1)
       res.setHeader('Content-Type','application/json')
@@ -71,26 +128,44 @@ function serve() {
   }
   const api=http.createServer(handler(false))
   const ui=http.createServer(handler(true))
-  api.listen(unix?socketPath:{host:'127.0.0.1',port:port+1},()=>ui.listen(port,'127.0.0.1',()=>{
-    log('Node rehearsal • http://'+host)
-    setInterval(async()=>{
-      sent++
-      try {await call('buy');received++}catch{failures++}
-    },50)
-    setInterval(debug.tick,250)
-    let prev=0
-    setInterval(()=>{samples.push([received-prev,shop.stats().share]);prev=received;samples.splice(0,Math.max(0,samples.length-60))},1000)
-  }))
-  for(const sig of ['SIGINT','SIGTERM']) process.once(sig,()=>{api.close();ui.close();process.exit(0)})
+  // Closing the API also removes its socket file, so every exit path goes through here.
+  const stop=code=>{api.close();ui.close();process.exit(code)}
+  for(const sig of ['SIGINT','SIGTERM','SIGHUP']) process.once(sig,()=>stop(0))
+  try {
+    await (unix?listenPrivately(api):listen(api,{host:'127.0.0.1',port:port+1}))
+    await listen(ui,{host:'127.0.0.1',port})
+  } catch(e) {
+    console.error(e.code==='EADDRINUSE'?'Port '+e.port+' is in use. Stop the other stage or set PORT':'Cannot start: '+e.message)
+    stop(1)
+  }
+  log('Node rehearsal • http://'+host)
+  setInterval(async()=>{
+    sent++
+    try {await call('buy');received++}
+    catch(e){failures++;if(e.message!==lastFailure)log('Order request failed • '+(lastFailure=e.message))}
+  },50)
+  setInterval(debug.tick,250)
+  let prev=0
+  setInterval(()=>{samples.push([received-prev,shop.stats().share]);prev=received;samples.splice(0,Math.max(0,samples.length-60))},1000)
 }
-if(import.meta.main){
-  const action=process.argv[2]||'serve'
-  if(action==='serve') serve()
-  else if(action==='watch'){
-    while(true){
+async function watch() {
+  checkSettings()
+  while(true){
+    const time=new Date().toISOString().slice(11,19)
+    try {
       const s=await call('status')
-      console.log(new Date().toISOString().slice(11,19),s.mode,'PID',s.pid,'| v2',s.share+'% | receipts',s.received,'| failures',s.failures,'|',s.debug.frame?'PAUSED':'running')
-      await new Promise(r=>setTimeout(r,1000))
-    }
-  } else console.log(JSON.stringify(await call(action),null,2))
+      console.log(time,s.mode,'PID',s.pid,'| v2',s.share+'% | receipts',s.received,'| failures',s.failures,'|',s.debug.frame?'PAUSED':'running')
+    } catch(e){console.log(time,'DISCONNECTED',e.message)}
+    await wait(1000)
+  }
 }
+async function main() {
+  const [action='serve',...extra]=process.argv.slice(2)
+  const commands=new Map([['serve',serve],['watch',watch]])
+  for(const name of ['status','canary','promote','rollback','arm','resume']) commands.set(name,async()=>console.log(JSON.stringify(await call(name),null,2)))
+  if(extra.length || !commands.has(action)) throw Error(usage)
+  await commands.get(action)()
+}
+// Older Node leaves this undefined, and the script would exit without a word.
+if(import.meta.main===undefined) throw Error('This Node.js version is too old. Use 24.2 or newer')
+if(import.meta.main) main().catch(e=>{console.error(e.message);process.exitCode=1})
