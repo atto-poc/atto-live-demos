@@ -2,6 +2,9 @@
 set -euo pipefail
 backend=$1 root=$2 src=$3 out=$4
 case "$backend" in
+  wasmtime)
+    builder="$root/aot-host/precompile/target/debug/oreslang-aot-build"
+    "$builder" "$out.wasm" "$(sha256sum "$out.wasm" | cut -d " " -f1)" "$out" ;;
   forge)
     "$root/forge_scalar" "$src" -o "$out.cpp"
     c++ -std=c++20 -I "$root/include" "$out.cpp" -o "$out" ;;

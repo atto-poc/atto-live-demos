@@ -11,11 +11,12 @@ const root=resolve(process.argv[3]||'../atto-source.'+backend)
 const out=['rs','js'].includes(backend)?'compiled':'.build/'+backend
 mkdirSync(out,{recursive:true})
 let compile, origin=pins['atto-lang/atto-source.'+backend]
-if(backend==='rs'){
-  const bytes=read(root+'/play/public/atto_compiler.wasm')
+if(['rs','wasmtime'].includes(backend)){
+  const site=backend==='rs'?root:resolve(root,'..','atto-lang.github.io')
+  const bytes=read(site+'/play/public/atto_compiler.wasm')
   origin=hash(bytes)
   if(origin!=='ed47a3f91b6dfecb88b52484ba8ea200d9cbb5ec821a4f16bda3d4ca5474d635') throw Error('Compiler digest mismatch')
-  const {createCompiler}=await import(pathToFileURL(root+'/play/src/compiler.js'))
+  const {createCompiler}=await import(pathToFileURL(site+'/play/src/compiler.js'))
   const compiler=await createCompiler(bytes)
   compile=src=>{
     const res=compiler.compile(src)
@@ -33,7 +34,10 @@ for(const key of ['v1','v2','debug']){
   const path='demos/'+dir+'/'+key+'.'+profile+'.atto'
   const source=read(path,'utf8')
   const output=out+'/'+key+(backend==='rs'?'.wasm.b64':backend==='js'?'.mjs':'')
-  if(compile)write(output,compile(source))
+  if(backend==='wasmtime'){
+    write(output+'.wasm',Buffer.from(compile(source),'base64'))
+    run('bash',['tools/native.sh',backend,root,resolve(path),resolve(output)],{stdio:'inherit'})
+  }else if(compile)write(output,compile(source))
   else run('bash',['tools/native.sh',backend,root,resolve(path),resolve(output)],{stdio:'inherit'})
   manifest.entries[key]={path,source:hash(source),output,artifact:hash(read(output))}
 }

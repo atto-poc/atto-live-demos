@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [rs, js, forge, llvm, cranelift, java, net, mini]
+        backend: [rs, js, forge, llvm, cranelift, java, net, mini, wasmtime]
     steps:
       - uses: actions/checkout@v4
         with:

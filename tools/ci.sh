@@ -13,6 +13,9 @@ if [[ $backend == rs ]]; then repo=atto-lang.github.io; fi
 fetch "$repo"
 root=$PWD/.build/$repo
 case "$backend" in
+  wasmtime)
+    fetch atto-lang.github.io
+    (cd "$root" && cargo build --locked --manifest-path aot-host/precompile/Cargo.toml --bin oreslang-aot-build && cargo build --locked --manifest-path aot-host/run/Cargo.toml --features insecure-dev-caller-pin) ;;
   llvm|mini|cranelift)
     bin=atto-$backend
     if [[ $backend == cranelift ]]; then bin=orescranelift; fi
@@ -26,7 +29,7 @@ git diff --exit-code -- compiled
 ATTO_BACKEND=$backend node --test
 if [[ $backend == rs ]]; then
   fetch atto-debugger.rs
-  (cd .build/atto-debugger.rs && cargo build --locked --bin atto-debug)
+  (cd .build/atto-debugger.rs && cargo build --bin atto-debug)
   export DEMO_DIR="$(mktemp -d)" ADP_PORT=17420
   node live.mjs &
   pid=$!
@@ -40,4 +43,12 @@ if [[ $backend == rs ]]; then
   grep -F 'checkout.shipping' .build/mcp.log
   grep -F '5000' .build/mcp.log
   node live.mjs resume
+fi
+if [[ $backend == js ]]; then
+  DEMO_DIR="$(mktemp -d)" node live.mjs &
+  pid=$!
+  trap 'kill "$pid" || true' EXIT
+  npm install --prefix .build --no-audit --no-fund playwright-core@1.56.1
+  cp tools/browser.cjs .build/
+  node .build/browser.cjs
 fi

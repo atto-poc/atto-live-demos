@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url'
 const root=new URL('../',import.meta.url)
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 export const backend=process.env.ATTO_BACKEND||'rs'
-if(!['rs','js','forge','llvm','mini','cranelift','net','java'].includes(backend))throw Error('Unknown backend')
+if(!['rs','js','forge','llvm','mini','cranelift','net','java','wasmtime'].includes(backend))throw Error('Unknown backend')
 const folder=['rs','js'].includes(backend)?'compiled':'.build/'+backend
 const manifest=JSON.parse(read(new URL(folder+'/'+backend+'.json',root)))
 export async function load(key,stop){
@@ -34,9 +34,11 @@ export async function load(key,stop){
     invoke=cents=>Number(guest.main(BigInt(cents)))
   }else{
     invoke=()=>{
-      const p=spawnSync(fileURLToPath(file),[],{timeout:1500,maxBuffer:4096,encoding:'utf8'})
+      const runner=backend==='wasmtime'?fileURLToPath(new URL('.build/atto-source.wasmtime/aot-host/run/target/debug/oreslang-aot-run',root)):fileURLToPath(file)
+      const args=backend==='wasmtime'?[fileURLToPath(file),entry.artifact]:[]
+      const p=spawnSync(runner,args,{timeout:1500,maxBuffer:4096,encoding:'utf8'})
       if(p.error||p.signal)throw p.error||Error('Guest terminated')
-      if(backend==='forge'||backend==='java'){
+      if(['forge','java','wasmtime'].includes(backend)){
         if(p.status!==0||!/^([05])$/.test(p.stdout.trim()))throw Error('Invalid output')
         return Number(p.stdout)
       }

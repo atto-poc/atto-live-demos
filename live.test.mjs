@@ -25,7 +25,7 @@ test('orphaned breakpoint expires',async()=>{
 })
 test('live CLI, dashboard and MCP share one process',{timeout:10000},async t=>{
   process.env.DEMO_DIR=mkdtempSync(tmpdir()+'/stage-')
-  process.env.PORT=String(19421+2*['rs','js','forge','llvm','net','mini','cranelift','java'].indexOf(process.env.ATTO_BACKEND||'rs'))
+  process.env.PORT=String(19421+2*['rs','js','forge','llvm','net','mini','cranelift','java','wasmtime'].indexOf(process.env.ATTO_BACKEND||'rs'))
   const {call}=await import('./live.mjs')
   const server=spawn(process.execPath,['live.mjs'],{stdio:['ignore','pipe','inherit']})
   t.after(()=>{server.kill();rmSync(process.env.DEMO_DIR,{recursive:true,force:true})})
