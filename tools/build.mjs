@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url'
 import pins from './pins.json' with {type:'json'}
 const hash=x=>createHash('sha256').update(x).digest('hex')
 const backend=process.argv[2]
+if(!['rs','js','forge','llvm','net','mini','cranelift','java','wasmtime'].includes(backend))throw Error('Unsupported backend')
 const root=resolve(process.argv[3]||'../atto-source.'+backend)
 const out=['rs','js'].includes(backend)?'compiled':'.build/'+backend
 mkdirSync(out,{recursive:true})

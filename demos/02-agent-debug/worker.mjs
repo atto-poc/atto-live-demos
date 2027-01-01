@@ -18,6 +18,7 @@ function stop(frame){
 // precompiled return site. Stdin is only a release signal.
 async function nativeOrder(){
   const file=new URL('../../.build/'+backend+'/debug',import.meta.url)
+  guest.verifyNative()
   const child=spawn(fileURLToPath(file),[],{env:{...process.env,ATTO_DEMO_PROBE:'1'},timeout:lease+5000})
   const end=once(child,'close')
   let stdout='',fee

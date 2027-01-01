@@ -9,10 +9,17 @@ if(!['rs','js','forge','llvm','mini','cranelift','net','java','wasmtime'].includ
 const folder=['rs','js'].includes(backend)?'compiled':'.build/'+backend
 const manifest=JSON.parse(read(new URL(folder+'/'+backend+'.json',root)))
 export async function load(key,stop){
+  if(!['v1','v2','debug'].includes(key))throw Error('Unknown fixture')
   const entry=manifest.entries[key]
+  const suffix=backend==='rs'?'.wasm.b64':backend==='js'?'.mjs':''
+  if(entry.output!==folder+'/'+key+suffix)throw Error('Wrong guest path')
   const file=new URL(entry.output,root)
   const bytes=read(file)
-  if(backend==='net'&&hash(read(fileURLToPath(file)+'.net/Program.dll'))!==entry.assembly)throw Error('Assembly mismatch')
+  function verifyNative(){
+    if(hash(read(file))!==entry.artifact)throw Error('Guest changed after admission')
+    if(backend==='net'&&hash(read(fileURLToPath(file)+'.net/Program.dll'))!==entry.assembly)throw Error('Assembly mismatch')
+  }
+  if(backend==='net')verifyNative()
   if(manifest.backend!==backend||hash(bytes)!==entry.artifact||hash(read(new URL(entry.path,root)))!==entry.source)
     throw Error('Stale '+key+' build. Recompile before running.')
   let invoke
@@ -31,10 +38,11 @@ export async function load(key,stop){
       return Number(result)
     }
   }else if(backend==='js'){
-    const guest=await import(file)
+    const guest=await import('data:text/javascript;base64,'+bytes.toString('base64'))
     invoke=cents=>Number(guest.main(BigInt(cents),(amount,dollars)=>stop?.({subtotal:Number(amount),fee:Number(dollars)*100,scope:'inside emitted JS',site:entry.path+':5'})))
   }else{
     invoke=()=>{
+      verifyNative()
       const runner=backend==='wasmtime'?fileURLToPath(new URL('.build/atto-source.wasmtime/aot-host/run/target/debug/oreslang-aot-run',root)):fileURLToPath(file)
       const args=backend==='wasmtime'?[fileURLToPath(file),entry.artifact]:[]
       const p=spawnSync(runner,args,{timeout:1500,maxBuffer:4096,encoding:'utf8'})
@@ -47,7 +55,7 @@ export async function load(key,stop){
       return p.status
     }
   }
-  return {id:entry.assembly??entry.artifact,price(cents){
+  return {verifyNative,id:entry.assembly??entry.artifact,price(cents){
     if(cents!==(key==='debug'?5000:4500))throw Error('Outside compiled fixture')
     const fee=invoke(cents)*100
     if(![0,500].includes(fee))throw Error('Invalid shipping quote')
@@ -58,9 +66,18 @@ export async function load(key,stop){
 // One bounded, stateless request. Used both in process and over stdin.
 export function quote(guest,cents){return {shipping:guest.price(cents),build:guest.id}}
 if(import.meta.main){
-  let input=''
-  for await(const chunk of process.stdin){input+=chunk;if(input.length>2048)throw Error('Request too large')}
-  const {provider,requestId,command}=JSON.parse(input)
+  const chunks=[]
+  let size=0
+  for await(const chunk of process.stdin){
+    size+=chunk.length
+    if(size>2048)throw Error('Request too large')
+    chunks.push(chunk)
+  }
+  const input=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks)))
+  const {provider,requestId,command}=input
+  const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===keys
+  if(!exact(input,'command,provider,requestId')||!exact(command,'operation,payload,schemaVersion')||
+     !exact(command.payload,'cents,version'))throw Error('Invalid envelope')
   if(!/^[a-z0-9-]{1,64}$/i.test(requestId)||typeof requestId!=='string'||provider!=='local'||command.schemaVersion!=='atto.worker-command.v1'||
     command.operation!=='shipping'||!['v1','v2'].includes(command.payload.version)) throw Error('Invalid shipping request')
   console.log(JSON.stringify({provider,requestId,ok:true,operation:'shipping',result:quote(await load(command.payload.version),command.payload.cents)}))
