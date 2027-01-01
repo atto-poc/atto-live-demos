@@ -2,7 +2,7 @@ name: Live tooling integration
 on:
   workflow_dispatch:
   push:
-    branches: [fix/tool-integration]
+    branches: [fix/live-control]
     paths:
       - '.github/workflows/integration.yml'
       - 'tools/integration.mjs'
@@ -19,7 +19,7 @@ jobs:
           - repo: atto-index.rs
             revision: 96e34715411bae38fa7e1973544b2624d8d66dc6
           - repo: atto-debugger.rs
-            revision: c2e542e21f143aa5ff97b3df1597349acf15974a
+            revision: bcaa2d12ede098ce3c22d725ccc8b4ce11ac2b53
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

@@ -82,6 +82,9 @@ function contentPolicy(page) {
 }
 async function serve() {
   checkSettings()
+  const control=process.env.ATTO_ADP_CONTROL_TOKEN
+  delete process.env.ATTO_ADP_CONTROL_TOKEN
+  delete process.env.ATTO_DEBUG_TOKEN
   const adpPort=process.env.ADP_PORT?Number(process.env.ADP_PORT):null
   if(adpPort!==null && !validPort(adpPort)) throw Error('ADP_PORT must be a whole number from 1024 to 65534')
   mkdirSync(dir,{mode:0o700,recursive:true})
@@ -145,7 +148,7 @@ async function serve() {
   try {
     await (unix?listenOnSocket(api):listen(api,{host:'127.0.0.1',port:port+1}))
     await listen(ui,{host:'127.0.0.1',port})
-    if(adpPort!==null) await listen(adpServer(debug),{host:'127.0.0.1',port:adpPort})
+    if(adpPort!==null) await listen(adpServer(debug,control),{host:'127.0.0.1',port:adpPort})
   } catch(e) {
     console.error(e.code==='EADDRINUSE'?'Port '+e.port+' is in use. Stop the other program or set '+(e.port===adpPort?'ADP_PORT':'PORT'):'Cannot start: '+e.message)
     stop(1)

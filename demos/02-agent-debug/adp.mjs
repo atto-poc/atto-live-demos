@@ -1,8 +1,9 @@
-// Read-only ADP v1 subset for the upstream atto-debug client.
+// Read-only by default. ADP v1 subset for the upstream atto-debug client.
 import {createServer} from 'node:net'
-import {createHash,randomUUID} from 'node:crypto'
+import {createHash,randomUUID,timingSafeEqual} from 'node:crypto'
 import {identity,sites} from '../../lambda/pricing.mjs'
-export function adpServer(debug){
+export function adpServer(debug,control){
+  if(control!==undefined&&!/^[a-f0-9]{64}$/.test(control))throw Error('Expected 32 random bytes encoded as lowercase hex for ADP control')
   const {file,line,compiler,profile,artifact}=identity
   const catalog=sites.map(({line,ordinal})=>({ordinal,semantic_id:'checkout.shipping.'+artifact+'.'+line,kind:'statement',
     symbol:'checkout.shipping',file,line,fields:['subtotal',...(ordinal===sites.length-1?['fee']:[]),...(profile==='wasm'?['threshold']:[])].map(name=>({name,ty:'int'}))}))
@@ -10,12 +11,21 @@ export function adpServer(debug){
     instance:'local-checkout',boot_id:randomUUID(),pid:process.pid}
   const server=createServer(socket=>{
     let pending=Buffer.alloc(0),session,expires
+    let timer,controller
+    function release(){
+      clearTimeout(timer)
+      debug.release(controller)
+      controller=null
+    }
+    socket.on('close',release)
     socket.on('error',()=>socket.destroy())
     socket.setTimeout(120000,()=>socket.destroy())
     function respond(method,p={}){
       if(!session){
         if(method!=='hello'||p.version!==1)return {type:'error',message:'Expected ADP v1 hello'}
-        session=randomUUID()
+        const grant=control&&typeof p.token==='string'&&/^[a-f0-9]{64}$/.test(p.token)&&timingSafeEqual(Buffer.from(control),Buffer.from(p.token))
+        controller=grant?Symbol():null
+        session=(grant?'bp1-':'')+randomUUID()
         expires=Date.now()+120000
         return {type:'hello',version:1,build,session,session_expires_ms:expires}
       }
@@ -30,7 +40,24 @@ export function adpServer(debug){
           const events=debug.events().filter(e=>e.seq>(p.after_seq??0)).slice(0,p.max??32)
           return {type:'events',events,next_seq:events.at(-1)?.seq??p.after_seq??0,dropped:debug.dropped()}
         }
-        case 'detach':session=null;return {type:'detached',reverted:[]}
+        case 'breakpoint':{
+          if(!controller)return {type:'error',message:'Control not enabled for this session'}
+          if(p.boot!==build.boot_id||p.manifest!==build.static_manifest_sha256)return {type:'error',message:'Stale build or boot'}
+          try{
+            if(p.op==='arm'){
+              const matches=sites.filter(s=>s.file===p.file&&s.line===p.line)
+              if(matches.length!==1)throw Error('Expected one exact breakpoint site')
+              debug.arm(p.line,matches[0].build,controller)
+              clearTimeout(timer)
+              const owner=controller
+              timer=setTimeout(()=>debug.release(owner),60000)
+            }else if(p.op==='clear')debug.clear(controller)
+            else if(p.op==='resume')debug.resume(controller)
+            else if(p.op!=='inspect')throw Error('Unknown breakpoint operation')
+            return {type:'breakpoint',state:debug.snapshot(controller)}
+          }catch(e){return {type:'error',message:e.message}}
+        }
+        case 'detach':release();session=null;return {type:'detached',reverted:[]}
       }
       return {type:'error',message:'Unsupported by read-only checkout ADP'}
     }

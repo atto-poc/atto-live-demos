@@ -49,7 +49,7 @@ The fixtures exercise two fixed baskets. They have backend-specific syntax becau
 
 The [Stack CLI](https://github.com/atto-stack/atto-stack-cli) needs a certified deploy adapter. The [shared Lambda runtime](https://github.com/atto-lambda/atto-lambdas) needs a shipping operation or a dedicated function adapter. No provider account is touched here.
 
-Use a trusted single-user machine. The UI and control API are unauthenticated loopback listeners on PORT (7421) and PORT+1. Never forward them. For a private control socket set DEMO_TRANSPORT=unix and the same DEMO_DIR in every process, including MCP. ADP_PORT optionally enables a separate read-only loopback listener. Ctrl+C stops the local show.
+Use a trusted single-user machine. The UI and control API are unauthenticated loopback listeners on PORT (7421) and PORT+1. Never forward them. For a private control socket set DEMO_TRANSPORT=unix and the same DEMO_DIR in every process, including MCP. ADP_PORT optionally enables a separate loopback listener with read-only access by default. Ctrl+C stops the local show.
 
 The dashboard stays on loopback without authentication even with a Unix socket, so the socket alone does not isolate the stage from other local users. `watch` keeps running across a restart and shows the new PID.
 
@@ -74,3 +74,23 @@ For each new presentation add a folder in demos/ containing the question, cue sh
 ## Contributing
 
 `main` takes changes through pull requests only, from people and agents alike. Run `node --test` first, then wait for both CI workflows to pass. The code is under the [MIT license](license.md).
+
+### Live Rust controller
+
+Build atto-debug from [PR 37](https://github.com/atto-lang/atto-debugger.rs/pull/37) at the revision pinned in the integration workflow. On a private local demo machine run the following in one Bash shell with shell tracing disabled.
+
+```bash
+token=$(openssl rand -hex 32)
+ADP_PORT=7420 ATTO_ADP_CONTROL_TOKEN="$token" node live.mjs &
+stage=$!
+ATTO_DEBUG_TOKEN="$token" atto-debug attach tcp:127.0.0.1:7420
+# In the prompt, run these one at a time
+# break demos/02-agent-debug/debug.probe.atto 4
+# stopped
+# resume
+# quit
+kill "$stage"
+unset token
+```
+
+For MCP use `atto-debug mcp tcp:127.0.0.1:7420 --allow-mutation` with the same client environment. Keep one connection open. Use debug_set_breakpoint with file and line, debug_stopped, debug_continue or debug_clear_breakpoint. Only declared sites work. A pending stop expires after 60 seconds and a hit pauses for at most 30 seconds. Disconnect releases both. This token gates ADP control only. Local observers can still read demo state. This is a dedicated worker in the demo host, with no guest JIT.

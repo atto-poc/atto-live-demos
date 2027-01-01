@@ -1,3 +1,4 @@
+import {createInterface} from 'node:readline'
 import {spawn,execFileSync} from 'node:child_process'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {randomBytes} from 'node:crypto'
@@ -40,7 +41,10 @@ try{
     console.log('Web console observed MCP connect and disconnect')
   }else{
     const dbg=bin+'atto-debug',address='tcp:127.0.0.1:17420'
+    const token=randomBytes(32).toString('hex')
+    env.ATTO_ADP_CONTROL_TOKEN=token
     start(process.execPath,['live.mjs'])
+    delete env.ATTO_ADP_CONTROL_TOKEN
     await until(async()=>(await fetch('http://127.0.0.1:7421')).ok)
     const file='demos/02-agent-debug/debug.probe.atto'
     const result=execFileSync(dbg,['attach',address,'-c','resolve '+file+' 4'],{encoding:'utf8',env})
@@ -53,6 +57,38 @@ try{
       assert.equal(reply.instances[0].status,status)
     }
     console.log('CLI and MCP resolved the loaded guest and refused an unmapped line')
+    const auth={...env,ATTO_DEBUG_TOKEN:token}
+    const cli=(env,...commands)=>execFileSync(dbg,['attach',address,...commands.flatMap(c=>['-c',c])],{encoding:'utf8',env,timeout:10000})
+    assert.match(cli(env,'break '+file+' 4'),/did not grant/)
+    assert.match(cli(auth,'break '+file+' 4','sleep 1','stopped','resume'),/"threshold":5000/)
+    await wait(300)
+    const agent=spawn(dbg,['mcp',address,'--allow-mutation'],{env:auth,stdio:['pipe','pipe','inherit']})
+    children.push(agent)
+    const output=createInterface({input:agent.stdout})[Symbol.asyncIterator]()
+    const read=async()=>JSON.parse((await output.next()).value)
+    agent.stdin.write(protocol(init,ready))
+    assert.equal((await read()).id,1)
+    let id=1
+    async function call(name,args={},failure=false){
+      agent.stdin.write(protocol({id:++id,method:'tools/call',params:{name,arguments:args}}))
+      const reply=await read()
+      assert.equal(reply.id,id)
+      assert.equal(reply.result.isError,failure,JSON.stringify(reply))
+      return reply.result.structuredContent
+    }
+    await call('debug_set_breakpoint',{file,line:6},true)
+    await call('debug_set_breakpoint',{file,line:8})
+    let stop
+    await until(async()=>(stop=await call('debug_stopped')).frame?.line===8)
+    assert.equal(stop.frame.fee,500)
+    assert.match(cli(auth,'resume'),/different controller/)
+    await call('debug_continue')
+    await until(async()=>(await call('debug_stopped')).completed>stop.completed)
+    await call('debug_set_breakpoint',{file,line:4})
+    await until(async()=>(await call('debug_stopped')).frame?.line===4)
+    agent.stdin.end()
+    await until(async()=>/"threshold":5000/.test(cli(auth,'break '+file+' 4','sleep 0.6','stopped','resume')))
+    console.log('Rust CLI and MCP stopped the Wasm guest, rejected a competing controller, resumed and released on disconnect')
   }
 }finally{
   for(const p of children)p.kill()
