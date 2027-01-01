@@ -89,6 +89,25 @@ try{
     agent.stdin.end()
     await until(async()=>/"threshold":5000/.test(cli(auth,'break '+file+' 4','sleep 0.6','stopped','resume')))
     console.log('Rust CLI and MCP stopped the Wasm guest, rejected a competing controller, resumed and released on disconnect')
+    for(const readOnly of [true,false]){
+      const web=spawn(dbg,['web',address,'--port','0',...(readOnly?['--read-only']:[])],{env:auth,stdio:['ignore','pipe','inherit']})
+      children.push(web)
+      const banner=await createInterface({input:web.stdout})[Symbol.asyncIterator]().next()
+      const url=new URL(banner.value.split('console: ')[1])
+      const command=async command=>(await fetch(url.origin+'/api/cmd',{
+        method:'POST',headers:{'X-Atto-Debug-Token':url.hash.slice(7),'Content-Type':'application/json'},
+        body:JSON.stringify({command})
+      })).json()
+      const result=await command('break '+file+' 4')
+      if(readOnly)assert.match(result.error,/read-only/)
+      else{
+        assert.ok(result.text)
+        await until(async()=>JSON.parse((await command('stopped')).text).frame?.line===4)
+        assert.equal(JSON.parse((await command('resume')).text).frame,null)
+      }
+      web.kill()
+    }
+    console.log('Web console rejected read-only mutation and resumed an enrolled stop')
   }
 }finally{
   for(const p of children)p.kill()

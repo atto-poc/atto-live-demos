@@ -83,6 +83,7 @@ Build atto-debug from [PR 37](https://github.com/atto-lang/atto-debugger.rs/pull
 token=$(openssl rand -hex 32)
 ADP_PORT=7420 ATTO_ADP_CONTROL_TOKEN="$token" node live.mjs &
 stage=$!
+sleep 1
 ATTO_DEBUG_TOKEN="$token" atto-debug attach tcp:127.0.0.1:7420
 # In the prompt, run these one at a time
 # break demos/02-agent-debug/debug.probe.atto 4

@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/integration.yml'
       - 'tools/integration.mjs'
+      - "demos/02-agent-debug/**"
+      - "live*.mjs"
 permissions:
   contents: read
 jobs:

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {connect,createServer} from 'node:net'
-import {createHash} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {setTimeout as wait} from 'node:timers/promises'
 import {appendFileSync,chmodSync,cpSync,existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
@@ -74,6 +74,26 @@ async function rpc(box,messages,...flags){
   return out.trim().split('\n').filter(Boolean).map(x=>JSON.parse(x))
 }
 const tool=(name,args={})=>({id:1,method:'tools/call',params:{name,arguments:args}})
+
+function channels(t,port){
+  const open=async()=>{const s=connect(port,'127.0.0.1');t.after(()=>s.destroy());await once(s,'connect');return s}
+  const channel=async()=>{
+    const s=await open()
+    let id=0,pending=Buffer.alloc(0)
+    const ask=async(method,params)=>{
+      const body=Buffer.from(JSON.stringify({id:++id,method,params})),size=Buffer.alloc(4)
+      size.writeUInt32BE(body.length)
+      s.write(Buffer.concat([size,body]))
+      while(pending.length<4||pending.length<4+pending.readUInt32BE())pending=Buffer.concat([pending,(await once(s,'data'))[0]])
+      const end=4+pending.readUInt32BE(),reply=JSON.parse(pending.subarray(4,end))
+      pending=pending.subarray(end)
+      assert.equal(reply.id,id)
+      return reply
+    }
+    return {s,ask}
+  }
+  return {open,channel}
+}
 
 // Native guests start a process per order, so those stages run one at a time.
 describe('live checkout',{concurrency:['rs','js'].includes(backend)?4:1,timeout:180000},()=>{
@@ -284,23 +304,45 @@ describe('live checkout',{concurrency:['rs','js'].includes(backend)?4:1,timeout:
     assert.match((await arm.json()).error,/Debugger stopped/)
     assert.equal((await status(box)).failures,0)
   })
+  test('ADP control checks exact build, lease ownership and release on disconnect',async t=>{
+    const box=await sandbox(t),port=await freePort()
+    const token=randomBytes(32).toString('hex')
+    box.env.ADP_PORT=String(port)
+    box.env.ATTO_ADP_CONTROL_TOKEN=token
+    await stage(box)
+    const {channel}=channels(t,port)
+    const owner=await channel(),peer=await channel(),observer=await channel()
+    const hello=await owner.ask('hello',{version:1,token})
+    await peer.ask('hello',{version:1,token})
+    await observer.ask('hello',{version:1,token:'0'.repeat(64)})
+    const first=await status(box)
+    const {file,line}=first.debug.sites[0]
+    const cmd=(conn,op,extra={})=>conn.ask('breakpoint',{op,file,line,boot:hello.build.boot_id,manifest:hello.build.static_manifest_sha256,...extra})
+    assert.equal((await cmd(observer,'arm')).type,'error')
+    for(const extra of [{boot:'stale'},{manifest:'stale'},{file:'wrong'},{line:99999}]){
+      assert.equal((await cmd(owner,'arm',extra)).type,'error')
+    }
+    assert.equal((await cmd(owner,'arm')).type,'breakpoint')
+    await until(async()=>(await cmd(owner,'inspect')).state.frame?.line===line,'owner hit')
+    const hit=await status(box)
+    assert.equal(hit.pid,first.pid)
+    assert.equal((await cmd(peer,'resume')).type,'error')
+    assert.equal((await cmd(peer,'inspect')).type,'error')
+    assert.equal((await post(box.url+'resume')).ok,false)
+    await until(async()=>(await status(box)).received>hit.received,'traffic during pause')
+    owner.s.destroy()
+    await until(async()=>(await status(box)).debug.completed>hit.debug.completed,'automatic release')
+    assert.equal((await cmd(peer,'arm')).type,'breakpoint')
+    await until(async()=>(await cmd(peer,'inspect')).state.frame?.line===line,'second session hit')
+    assert.equal((await cmd(peer,'resume')).type,'breakpoint')
+    assert.equal((await cmd(peer,'resume')).type,'error')
+  })
   test('ADP is read-only, renews on ping and drops malformed input',async t=>{
     const box=await sandbox(t), port=await freePort()
     box.env.ADP_PORT=String(port)
     await stage(box)
-    const open=async()=>{const s=connect(port,'127.0.0.1');t.after(()=>s.destroy());await once(s,'connect');return s}
-    const s=await open()
-    let id=0,pending=Buffer.alloc(0)
-    const ask=async(method,params)=>{
-      const body=Buffer.from(JSON.stringify({id:++id,method,params})),size=Buffer.alloc(4)
-      size.writeUInt32BE(body.length)
-      s.write(Buffer.concat([size,body]))
-      while(pending.length<4||pending.length<4+pending.readUInt32BE())pending=Buffer.concat([pending,(await once(s,'data'))[0]])
-      const end=4+pending.readUInt32BE(),reply=JSON.parse(pending.subarray(4,end))
-      pending=pending.subarray(end)
-      assert.equal(reply.id,id)
-      return reply
-    }
+    const {open,channel}=channels(t,port)
+    const {ask}=await channel()
     assert.equal((await ask('sites')).type,'error')
     const hello=await ask('hello',{version:1})
     await wait(20)

@@ -50,7 +50,7 @@ export function adpServer(debug,control){
               debug.arm(p.line,matches[0].build,controller)
               clearTimeout(timer)
               const owner=controller
-              timer=setTimeout(()=>debug.release(owner),60000)
+              timer=setTimeout(()=>debug.release(owner),Math.min(60000,expires-Date.now()))
             }else if(p.op==='clear')debug.clear(controller)
             else if(p.op==='resume')debug.resume(controller)
             else if(p.op!=='inspect')throw Error('Unknown breakpoint operation')
