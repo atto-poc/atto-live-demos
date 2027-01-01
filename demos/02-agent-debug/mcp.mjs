@@ -10,7 +10,7 @@ const fail=(code,message)=>Object.assign(Error(message),{code})
 async function handle({method,params}){
   if(method==='initialize')return {
     protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-06-18',
-    capabilities:{tools:{}},serverInfo:{name:'atto-rehearsal',version:'0.1.0'}
+    capabilities:{tools:{}},serverInfo:{name:'atto-compiled-checkout',version:'0.1.0'}
   }
   if(method==='ping')return {}
   if(method==='tools/list')return {tools:Object.entries(actions).map(([name,description])=>({

@@ -2,30 +2,34 @@ import test,{describe} from 'node:test'
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {createServer} from 'node:net'
+import {connect,createServer} from 'node:net'
 import {createHash} from 'node:crypto'
 import {setTimeout as wait} from 'node:timers/promises'
-import {chmodSync,existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {appendFileSync,chmodSync,cpSync,existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
-import {checkout} from './demos/01-hot-upgrade/release.mjs'
+import {checkout} from './stack/checkout.mjs'
 import {probe} from './demos/02-agent-debug/probe.mjs'
 
+const backend=process.env.ATTO_BACKEND||'rs'
+const pricing=fileURLToPath(new URL('./lambda/pricing.mjs',import.meta.url))
 const live=fileURLToPath(new URL('./live.mjs',import.meta.url))
 const mcp=fileURLToPath(new URL('./demos/02-agent-debug/mcp.mjs',import.meta.url))
 
-// Each test gets its own ports and directory. The short /tmp path fits the macOS socket limit.
+// Each test gets its own ports and directory. Ports stay below the range that the system
+// gives to outgoing connections. The short /tmp path fits the macOS socket limit.
 const reserved=new Set()
-async function bind(port){
-  const s=createServer().listen(port,'127.0.0.1')
-  await once(s,'listening')
-  return s
+async function isFree(port){
+  const s=createServer()
+  const free=await new Promise(resolve=>s.once('error',()=>resolve(false)).listen(port,'127.0.0.1',()=>resolve(true)))
+  if(free)await new Promise(resolve=>s.close(resolve))
+  return free
 }
 async function freePort(){
   for(let i=0;i<50;i++){
-    const a=await bind(0), port=a.address().port
-    const b=await bind(port+1).catch(()=>null)
-    a.close();b?.close()
-    if(b && port<65534 && ![port-1,port,port+1].some(p=>reserved.has(p))){reserved.add(port);return port}
+    const port=10000+2*Math.floor(Math.random()*11000)
+    if(reserved.has(port))continue
+    reserved.add(port)
+    if(await isFree(port) && await isFree(port+1))return port
   }
   throw Error('No free port pair')
 }
@@ -33,7 +37,7 @@ async function sandbox(t,extra={}){
   const dir=mkdtempSync('/tmp/stage-')
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
   const port=await freePort()
-  const env={...process.env,DEMO_TRANSPORT:'',DEMO_DIR:dir,PORT:String(port),...extra}
+  const env={...process.env,DEMO_TRANSPORT:'',ADP_PORT:'',DEMO_DIR:dir,PORT:String(port),...extra}
   return {t,dir,port,env,url:'http://127.0.0.1:'+port+'/',socket:dir+'/stage.sock'}
 }
 function start(box,args=[],script=live){
@@ -51,14 +55,14 @@ async function run(box,args,script,input=''){
   return {code:await child.closed,out:child.text,err:child.errors}
 }
 async function until(check,what){
-  for(let i=0;i<160;i++){if(await check())return;await wait(50)}
+  for(let i=0;i<300;i++){if(await check())return;await wait(50)}
   assert.fail('Timed out waiting for '+what)
 }
-async function stage(box){
-  const child=start(box)
+async function stage(box,script){
+  const child=start(box,[],script)
   await until(()=>{
     if(child.exitCode!==null)assert.fail('Startup failed: '+child.errors)
-    return child.text.includes('Node rehearsal')
+    return child.text.includes('Compiled Atto')
   },'startup')
   return child
 }
@@ -71,9 +75,10 @@ async function rpc(box,messages,...flags){
 }
 const tool=(name,args={})=>({id:1,method:'tools/call',params:{name,arguments:args}})
 
-describe('rehearsal',{concurrency:4,timeout:60000},()=>{
-  test('canary distribution, state continuity and rollback',()=>{
-    const shop=checkout()
+// Native guests start a process per order, so those stages run one at a time.
+describe('live checkout',{concurrency:['rs','js'].includes(backend)?4:1,timeout:180000},()=>{
+  test('canary distribution, state continuity and rollback',async()=>{
+    const shop=await checkout(':memory:')
     assert.throws(()=>shop.route(100))
     shop.route(10)
     for(let i=0;i<100;i++)shop.buy(4500)
@@ -81,14 +86,45 @@ describe('rehearsal',{concurrency:4,timeout:60000},()=>{
     shop.route(100)
     assert.equal(shop.buy(4500).shipping,0)
     shop.route(0)
-    assert.deepEqual(shop.buy(4500),{id:102,cents:4500,shipping:500,version:'v1'})
+    assert.equal(shop.buy(4500).shipping,500)
+    assert.equal(shop.stats().orders,102)
+    shop.close()
+  })
+  test('receipts and rollout survive restart, stale epoch cannot write',async t=>{
+    const file=(await sandbox(t)).dir+'/shop.db'
+    const a=await checkout(file),b=await checkout(file)
+    a.route(10)
+    assert.throws(()=>b.buy(4500),/Stale writer/)
+    a.route(100)
+    assert.equal(a.buy(4500).shipping,0)
+    a.close();b.close()
+    const c=await checkout(file)
+    assert.equal(c.stats().share,100)
+    c.route(0)
+    assert.equal(c.buy(4500).id,2)
+    c.close()
   })
   test('orphaned breakpoint expires',async()=>{
-    const p=probe(()=>{},20)
-    p.arm();p.tick();p.tick()
-    assert.equal(p.inspect().completed,0)
-    await until(()=>p.inspect().completed===1,'lease expiry')
-    assert.throws(()=>p.resume())
+    const events=[]
+    const p=probe(e=>events.push(e),50)
+    try{
+      p.arm()
+      await until(()=>p.inspect().completed,'lease expiry')
+      assert.ok(events.some(e=>e.includes('Lease expiry')))
+      assert.equal(p.inspect().lastCharge,5500)
+      assert.throws(()=>p.resume())
+    }finally{await p.close()}
+  })
+  test('standalone pricing answers good and bad requests in JSON',async t=>{
+    const box=await sandbox(t)
+    const ask=async input=>{const r=await run(box,[],pricing,input);assert.equal(r.err,'');return [r.code,JSON.parse(r.out)]}
+    const request=payload=>JSON.stringify({provider:'local',requestId:'stage-1',command:{schemaVersion:'atto.worker-command.v1',operation:'shipping',payload}})
+    const [code,reply]=await ask(request({version:'v2',cents:4500}))
+    assert.deepEqual([code,reply.ok,reply.result.shipping],[0,true,0])
+    for(const [input,error] of [['junk','Invalid JSON'],['null','Invalid shipping request'],['{}','Invalid shipping request'],
+      [request(),'Invalid shipping request'],[request({version:'debug',cents:5000}),'Invalid shipping request'],
+      [request({version:'v2',cents:1}),'Outside compiled fixture'],['x'.repeat(3000),'Request too large']])
+      assert.deepEqual(await ask(input),[1,{ok:false,error}])
   })
   test('CLI, dashboard and MCP share one process',async t=>{
     const box=await sandbox(t)
@@ -105,6 +141,8 @@ describe('rehearsal',{concurrency:4,timeout:60000},()=>{
     const read=async(name,...flags)=>JSON.parse((await rpc(box,[tool(name)],...flags))[0].result.content[0].text)
     const a=await read('inspect')
     assert.equal(a.debug.frame.fee,500)
+    if(backend==='rs')assert.equal(a.debug.frame.scope,'inside Wasm guest')
+    if(a.debug.frame.guestPid)process.kill(a.debug.frame.guestPid,0)
     await until(async()=>(await status(box)).received>a.received,'traffic during the pause')
     const b=await read('resume','--control')
     assert.equal(b.pid,a.pid)
@@ -148,7 +186,7 @@ describe('rehearsal',{concurrency:4,timeout:60000},()=>{
   test('bad settings and commands fail with one clear line',async t=>{
     const cases=[[{DEMO_TRANSPORT:'UNIX'},[],/DEMO_TRANSPORT must be/],[{DEMO_TRANSPORT:'unx'},['status'],/DEMO_TRANSPORT must be/],
       [{PORT:'abc'},[],/PORT must be/],[{PORT:'65535'},[],/PORT must be/],[{PORT:'80'},['status'],/PORT must be/],
-      [{},['bogus'],/^Usage/],[{},['buy'],/^Usage/],[{},['status','x'],/^Usage/],[{},['status'],/^No stage at/]]
+      [{ADP_PORT:'70000'},[],/ADP_PORT must be/],[{ATTO_BACKEND:'nope'},[],/Unknown backend/],[{},['bogus'],/^Usage/],[{},['buy'],/^Usage/],[{},['status','x'],/^Usage/],[{},['status'],/^No stage at/]]
     for(const [extra,args,message] of cases){
       const r=await run(await sandbox(t,extra),args)
       assert.equal(r.code,1)
@@ -157,13 +195,21 @@ describe('rehearsal',{concurrency:4,timeout:60000},()=>{
     }
   })
   test('a second stage is refused and the first keeps serving',async t=>{
-    const box=await sandbox(t)
+    const box=await sandbox(t), other=await sandbox(t)
     await stage(box)
-    const second=await run(box,[])
-    assert.equal(second.code,1)
-    assert.match(second.err,/^Port \d+ is in use/)
+    const sameLedger=await run({...other,env:{...other.env,DEMO_DIR:box.dir}},[])
+    assert.equal(sameLedger.code,1)
+    assert.match(sameLedger.err,/Another stage is using/)
+    const samePort=await run({...other,env:{...other.env,PORT:box.env.PORT}},[])
+    assert.equal(samePort.code,1)
+    assert.match(samePort.err,/Port \d+ is in use.*set PORT/)
+    const sameAdp=await run({...other,env:{...other.env,ADP_PORT:box.env.PORT}},[])
+    assert.equal(sameAdp.code,1)
+    assert.match(sameAdp.err,/Port \d+ is in use.*set ADP_PORT/)
     const refused=await run(box,['rollback'])
     assert.deepEqual([refused.code,refused.err],[1,'Invalid rollout transition\n'])
+    const before=await status(box)
+    await until(async()=>(await status(box)).received>before.received,'more receipts')
     assert.equal((await status(box)).failures,0)
   })
   test('watch survives a stage restart',async t=>{
@@ -175,6 +221,7 @@ describe('rehearsal',{concurrency:4,timeout:60000},()=>{
     assert.equal(await first.closed,0)
     await until(()=>watcher.text.includes('DISCONNECTED'),'the outage')
     const next=await stage(box)
+    assert.ok((await status(box)).orders>0)
     await until(()=>watcher.text.includes('PID '+next.pid),'the next stage')
   })
   test('Unix socket: private, exclusive and recovered after a crash',async t=>{
@@ -184,7 +231,7 @@ describe('rehearsal',{concurrency:4,timeout:60000},()=>{
     await assert.rejects(post('http://127.0.0.1:'+(box.port+1)+'/status'))
     const second=await run({...box,env:{...box.env,PORT:String(await freePort())}},[])
     assert.equal(second.code,1)
-    assert.match(second.err,/already running/)
+    assert.match(second.err,/Another stage is using/)
     assert.equal(JSON.parse((await run(box,['status'])).out).pid,first.pid)
     first.kill('SIGKILL');await first.closed
     assert.ok(existsSync(box.socket))
@@ -203,10 +250,48 @@ describe('rehearsal',{concurrency:4,timeout:60000},()=>{
     assert.equal((await run(box,[])).code,1)
     assert.ok(existsSync(box.socket))
   })
-  test('TCP mode does not touch DEMO_DIR',async t=>{
-    const box=await sandbox(t)
-    box.env.DEMO_DIR=box.dir+'/unused'
+  test('a broken debugger leaves checkout running',{skip:backend!=='rs'},async t=>{
+    const box=await sandbox(t), copy=box.dir+'/repo'
+    for(const name of ['live.mjs','stage.html','compiled','demos','lambda','stack'])cpSync(new URL('./'+name,import.meta.url),copy+'/'+name,{recursive:true})
+    appendFileSync(copy+'/compiled/debug.wasm.b64','x')
+    await stage(box,copy+'/live.mjs')
+    await until(async()=>(await status(box)).debug.error,'the debugger failure')
+    const before=await status(box)
+    await until(async()=>(await status(box)).received>before.received,'more receipts')
+    const arm=await post(box.url+'arm')
+    assert.equal(arm.status,400)
+    assert.match((await arm.json()).error,/Debugger stopped/)
+    assert.equal((await status(box)).failures,0)
+  })
+  test('ADP is read-only, renews on ping and drops malformed input',async t=>{
+    const box=await sandbox(t), port=await freePort()
+    box.env.ADP_PORT=String(port)
     await stage(box)
-    assert.ok(!existsSync(box.env.DEMO_DIR))
+    const open=async()=>{const s=connect(port,'127.0.0.1');t.after(()=>s.destroy());await once(s,'connect');return s}
+    const s=await open()
+    let id=0,pending=Buffer.alloc(0)
+    const ask=async(method,params)=>{
+      const body=Buffer.from(JSON.stringify({id:++id,method,params})),size=Buffer.alloc(4)
+      size.writeUInt32BE(body.length)
+      s.write(Buffer.concat([size,body]))
+      while(pending.length<4||pending.length<4+pending.readUInt32BE())pending=Buffer.concat([pending,(await once(s,'data'))[0]])
+      const end=4+pending.readUInt32BE(),reply=JSON.parse(pending.subarray(4,end))
+      pending=pending.subarray(end)
+      assert.equal(reply.id,id)
+      return reply
+    }
+    assert.equal((await ask('sites')).type,'error')
+    const hello=await ask('hello',{version:1})
+    await wait(20)
+    assert.ok((await ask('ping')).session_expires_ms>hello.session_expires_ms)
+    assert.equal((await ask('sites')).sites[0].symbol,'checkout.shipping')
+    assert.equal((await ask('arm')).type,'error')
+    assert.equal((await status(box)).debug.armed,false)
+    const bad=await open()
+    bad.on('error',()=>{})
+    bad.resume()
+    bad.write('GET / HTTP/1.1\r\n\r\n')
+    await once(bad,'close')
+    assert.equal((await ask('info')).sites,1)
   })
 })

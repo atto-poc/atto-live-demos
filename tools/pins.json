@@ -1,0 +1,13 @@
+{
+  "atto-lang/atto-lang.github.io": "8c6d3fb8b5e7b7894730d457f70ba34db91be9ab",
+  "atto-lang/atto-debugger.rs": "017c9fc18cbe1659d546a2c4d1da2fe5ce9c5c33",
+  "atto-lang/atto-source.wasmtime": "43d92945405f8462fc973fd3b42e5f1a44bfda10",
+  "atto-lang/atto-source.net": "46352716c8528ad7791c6bd867ae48301e71eb88",
+  "atto-lang/atto-source.forge": "bbb26018219d7913fa30582b2267c5e64acc8181",
+  "atto-lang/atto-source.rs": "d619fb01a7f933107ac2b5014cda43d1c43c4249",
+  "atto-lang/atto-source.java": "414d075340eacadd8e0ef010a6c349df494c3426",
+  "atto-lang/atto-source.js": "8724c72dc409743d8abfc8ee93f0af3a02868d83",
+  "atto-lang/atto-source.mini": "5b7a56978f9e238c1de92249d0b0725c965b53c2",
+  "atto-lang/atto-source.cranelift": "0db069ad19f397a97c19eae753600709bd69a6df",
+  "atto-lang/atto-source.llvm": "362c71b735fd5177141a80e02ddea4cc2cdaa355"
+}

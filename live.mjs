@@ -4,7 +4,6 @@ import {createHash} from 'node:crypto'
 import {readFileSync,mkdirSync,lstatSync,unlinkSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {setTimeout as wait} from 'node:timers/promises'
-import {checkout} from './demos/01-hot-upgrade/release.mjs'
 import {probe} from './demos/02-agent-debug/probe.mjs'
 
 const dir = process.env.DEMO_DIR || homedir()+'/.atto-live-demos'
@@ -15,11 +14,13 @@ const port = Number(process.env.PORT || 7421)
 const maxReply = 1_000_000
 const usage = 'Usage: node live.mjs [serve|watch|status|canary|promote|rollback|arm|resume]'
 
+const validPort=n=>Number.isInteger(n)&&n>=1024&&n<=65534
+
 // Checked on first use so that importers such as the MCP server can report the problem.
 function checkSettings() {
   // A misspelled transport must not quietly fall back to the open TCP API.
   if(transport!=='tcp' && !unix) throw Error('DEMO_TRANSPORT must be tcp or unix')
-  if(!Number.isInteger(port) || port<1024 || port>65534) throw Error('PORT must be a whole number from 1024 to 65534')
+  if(!validPort(port)) throw Error('PORT must be a whole number from 1024 to 65534')
 }
 export async function call(action) {
   checkSettings()
@@ -66,10 +67,7 @@ function removeStaleSocket() {
     })
   })
 }
-async function listenPrivately(server) {
-  mkdirSync(dir,{mode:0o700,recursive:true})
-  const info=lstatSync(dir)
-  if(!info.isDirectory() || info.uid!==process.getuid() || (info.mode & 0o077)) throw Error('DEMO_DIR must be a real directory that you own with mode 700: '+dir)
+async function listenOnSocket(server) {
   try { await listen(server,{path:socketPath}) }
   catch(e) {
     if(e.code!=='EADDRINUSE') throw e
@@ -84,7 +82,18 @@ function contentPolicy(page) {
 }
 async function serve() {
   checkSettings()
-  const shop=checkout(), events=[], samples=[]
+  const adpPort=process.env.ADP_PORT?Number(process.env.ADP_PORT):null
+  if(adpPort!==null && !validPort(adpPort)) throw Error('ADP_PORT must be a whole number from 1024 to 65534')
+  mkdirSync(dir,{mode:0o700,recursive:true})
+  const info=lstatSync(dir)
+  if(!info.isDirectory() || info.uid!==process.getuid() || (info.mode & 0o077)) throw Error('DEMO_DIR must be a real directory that you own with mode 700: '+dir)
+  // Loaded here so that the CLI and MCP clients need neither guests nor SQLite.
+  const {backend}=await import('./lambda/pricing.mjs')
+  const {checkout,claim}=await import('./stack/checkout.mjs')
+  const {adpServer}=await import('./demos/02-agent-debug/adp.mjs')
+  const ledger=dir+'/'+backend+'.sqlite'
+  claim(ledger)
+  const shop=await checkout(ledger), events=[], samples=[]
   let sent=0, failures=0, received=0, lastFailure=null
   function log(message){
     events.unshift(new Date().toISOString().slice(11,19)+'  '+message)
@@ -92,7 +101,7 @@ async function serve() {
     console.log(events[0])
   }
   const debug=probe(log)
-  const state=()=>({mode:'Node rehearsal',pid:process.pid,...shop.stats(),sent,received,failures,lastFailure,samples,events,debug:debug.inspect()})
+  const state=()=>({mode:'Compiled Atto · '+backend,pid:process.pid,...shop.stats(),sent,received,failures,lastFailure,samples,events,debug:debug.inspect()})
   const actions=new Map([
     ['status',()=>{}],['canary',()=>shop.route(10)],['promote',()=>shop.route(100)],
     ['rollback',()=>shop.route(0)],['arm',()=>debug.arm()],['resume',()=>debug.resume()]
@@ -129,22 +138,22 @@ async function serve() {
   const api=http.createServer(handler(false))
   const ui=http.createServer(handler(true))
   // Closing the API also removes its socket file, so every exit path goes through here.
-  const stop=code=>{api.close();ui.close();process.exit(code)}
+  const stop=code=>{api.close();ui.close();shop.close();process.exit(code)}
   for(const sig of ['SIGINT','SIGTERM','SIGHUP']) process.once(sig,()=>stop(0))
   try {
-    await (unix?listenPrivately(api):listen(api,{host:'127.0.0.1',port:port+1}))
+    await (unix?listenOnSocket(api):listen(api,{host:'127.0.0.1',port:port+1}))
     await listen(ui,{host:'127.0.0.1',port})
+    if(adpPort!==null) await listen(adpServer(debug),{host:'127.0.0.1',port:adpPort})
   } catch(e) {
-    console.error(e.code==='EADDRINUSE'?'Port '+e.port+' is in use. Stop the other stage or set PORT':'Cannot start: '+e.message)
+    console.error(e.code==='EADDRINUSE'?'Port '+e.port+' is in use. Stop the other program or set '+(e.port===adpPort?'ADP_PORT':'PORT'):'Cannot start: '+e.message)
     stop(1)
   }
-  log('Node rehearsal • http://'+host)
+  log('Compiled Atto · '+backend+' • http://'+host)
   setInterval(async()=>{
     sent++
     try {await call('buy');received++}
     catch(e){failures++;if(e.message!==lastFailure)log('Order request failed • '+(lastFailure=e.message))}
   },50)
-  setInterval(debug.tick,250)
   let prev=0
   setInterval(()=>{samples.push([received-prev,shop.stats().share]);prev=received;samples.splice(0,Math.max(0,samples.length-60))},1000)
 }

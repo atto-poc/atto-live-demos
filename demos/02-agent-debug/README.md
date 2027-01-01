@@ -1,13 +1,13 @@
 # 02 · Why did a $50 order incur shipping?
 
-**Two minutes.** The advertised policy says free shipping from $50. A separate synthetic order totals $55. Can an agent find the reason without freezing the main checkout flow?
+**Two minutes.** The advertised policy says free shipping from $50. A separate synthetic order totals $55. Can an agent find the reason while other orders keep moving?
 
-Start the [stage](../../README.md), select Agent debugging and register this local stdio server in your MCP client. Replace the absolute path. Omit --control for read-only inspection and use the dashboard buttons yourself.
+Start the [stage](../../README.md), select Agent debugging and register this local stdio server in your MCP client. Replace the absolute path. Omit --control for read-only inspection and operate the dashboard yourself. That removes the tools, not the access: an agent that can run shell commands can still reach the control API.
 
 ```json
 {
   "mcpServers": {
-    "atto-rehearsal": {
+    "atto-checkout": {
       "command": "node",
       "args": ["/absolute/path/atto-live-demos/demos/02-agent-debug/mcp.mjs", "--control"]
     }
@@ -15,31 +15,26 @@ Start the [stage](../../README.md), select Agent debugging and register this loc
 }
 ```
 
-1. Ask the agent “Call arm once. Call inspect until the frame appears, at most five times a second apart. Compare the subtotal with the free shipping threshold. Explain the charge and call resume before you finish.”
-2. Point to the moving receipt count beside the paused frame. All amounts are cents. The comparison uses strict greater-than, so equality adds 500 cents. The intended rule is greater-than-or-equal.
-3. Verify the debug order counter advances again. The stop expires after 30 seconds. For a manual fallback run `node live.mjs arm`, `node live.mjs status`, then `node live.mjs resume`. If the lease expired, arm again.
+1. Ask the agent “Call arm once. Call inspect until a frame appears, at most five times one second apart. Compare the subtotal with the advertised threshold. Explain the charge and call resume before finishing.”
+2. Show the moving receipt count beside the paused frame. Values in the frame are cents. Open the matching source file. The comparison uses strict greater-than, so equality adds 500 cents. The intended rule is greater-than-or-equal.
+3. Check that the debug count advances again. Stops expire after 30 seconds. Manual fallback commands are `node live.mjs arm`, `node live.mjs status` and `node live.mjs resume`.
 
-The MCP process sends fixed operations over local HTTP to the rehearsal process. It cannot evaluate expressions or replace code. Omitting --control removes the tools, not the access: an agent that can run shell commands can still reach the control API. The probe holds a single synthetic continuation before applying the fee. The main checkout has its own pricing rules.
+## Where the stop occurs
 
-## Atto debugger track
+- **rs** suspends the Wasm guest during its third print import before returning. The guest reports subtotal, threshold and fee.
+- **js** stops at a build-time hook in the emitted fee branch.
+- **Forge and Java** use generated C++ or C return probes. **LLVM**, **Cranelift**, **Mini** and **.NET** hold the compiled process at its result boundary. The frame shows the process ID and computed fee. The host supplies the fixed basket amount.
+- **Wasmtime** uses a host stop after the development runner returns. Its scalar admission profile forbids the print imports.
 
-Use the [upstream debugger](https://github.com/atto-lang/atto-debugger.rs/blob/main/docs/LIVE_DEBUGGING.md) separately. From a built debugger checkout run the following in separate terminals, or configure the final command as the agent's stdio server.
+Each stop is a fixed cooperative probe in the demonstration. Arbitrary source breakpoints, general stack unwinding, actor identity and heap inspection remain outside this implementation.
+
+## Attach the upstream debugger
+
+With ADP_PORT=7420 on the stage and [atto-debugger.rs](https://github.com/atto-lang/atto-debugger.rs) checked out separately, run from the debugger checkout:
 
 ```sh
-target/debug/atto-debug demo-target --listen tcp:127.0.0.1:7420
+cargo build -p atto-debug --bin atto-debug
 target/debug/atto-debug attach tcp:127.0.0.1:7420
-target/debug/atto-debug mcp tcp:127.0.0.1:7420
 ```
 
-This upstream target is simulated and speaks ADP. Its tools differ from the rehearsal tools. Never point the rehearsal HTTP client at ADP. Tracepoints and actor recordings alone do not prove a suspending breakpoint.
-
-### Cross-compiler acceptance
-
-| atto-source backend | Live breakpoint on compiled checkout |
-| --- | --- |
-| llvm, cranelift | NOT_EXECUTED |
-| java, net | NOT_EXECUTED |
-| rs, js, forge, wasmtime | NOT_EXECUTED |
-| mini | NOT_EXECUTED (task scope) |
-
-For each backend, compile the same checkout fixture with a source-mapped safe point. Bind the session to its build ID and an authorized tenant. Require an exact source location, a typed redacted frame, continued progress of an independent actor, one successful resume and automatic recovery on disconnect. Record compiler revision, binary digest, transport, transcript and receipt sequence per run. Reject mismatched builds. Keep production observation read-only. This repository currently supplies the rehearsal and acceptance criteria only.
+For the upstream read-only MCP server use `target/debug/atto-debug mcp tcp:127.0.0.1:7420`. Request debug_info, debug_sites and debug_events after arming via the stage. The ADP bridge exposes the checkout site and the last 32 stops. Other ADP operations may return unsupported. The separate stage MCP server above owns arm and resume. Keep both local.
