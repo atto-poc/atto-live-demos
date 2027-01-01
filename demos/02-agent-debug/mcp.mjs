@@ -2,7 +2,8 @@ import {createInterface} from 'node:readline'
 import {call} from '../../live.mjs'
 const actions = {inspect:'Read the synthetic checkout snapshot in cents'}
 if(process.argv.includes('--control')){
-  actions.arm='Pause the next synthetic order at checkout.shipping for up to 30 seconds'
+  actions.arm='Arm a one-shot stop on the running checkout. Supply line and build from inspect, or omit both for the result site.'
+  actions.clear='Remove a pending breakpoint without pausing'
   actions.resume='Continue the suspended synthetic order'
 }
 const isObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)
@@ -14,15 +15,21 @@ async function handle({method,params}){
   }
   if(method==='ping')return {}
   if(method==='tools/list')return {tools:Object.entries(actions).map(([name,description])=>({
-    name,description,inputSchema:{type:'object',properties:{},additionalProperties:false},
+    name,description,inputSchema:{type:'object',properties:name==='arm'?{line:{type:'integer',minimum:1},build:{type:'string',pattern:'^[a-f0-9]{64}$'}}:{},additionalProperties:false},
     annotations:{readOnlyHint:name==='inspect',destructiveHint:false,openWorldHint:false}
   }))}
   if(method!=='tools/call')throw fail(-32601,'Unknown method')
   const name=params?.name, args=params?.arguments??{}
-  if(typeof name!=='string'||!Object.hasOwn(actions,name)||!isObject(args)||Object.keys(args).length)
+  if(typeof name!=='string'||!Object.hasOwn(actions,name)||!isObject(args))
     throw fail(-32602,'Tool or arguments unavailable')
+  let command=name==='inspect'?'status':name
+  if(Object.keys(args).length){
+    if(name!=='arm'||Object.keys(args).length!==2||!Number.isSafeInteger(args.line)||args.line<1||
+       typeof args.build!=='string'||!/^[a-f0-9]{64}$/.test(args.build))throw fail(-32602,'Use line and build from inspect')
+    command='arm/'+args.line+'/'+args.build
+  }
   try{
-    const {pid,mode,debug,received}=await call(name==='inspect'?'status':name)
+    const {pid,mode,debug,received}=await call(command)
     return {content:[{type:'text',text:JSON.stringify({pid,mode,debug,received})}]}
   }catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}
 }

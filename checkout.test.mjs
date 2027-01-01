@@ -26,3 +26,14 @@ test('standalone pricing only accepts the exact bounded envelope',()=>{
     assert.equal(JSON.parse(p.stdout).ok,false)
   }
 })
+test('clear an armed stop before it can fire',async()=>{
+  const {probe}=await import('./demos/02-agent-debug/probe.mjs')
+  const p=probe(()=>{})
+  try{
+    p.arm()
+    assert.equal(p.inspect().armed,true)
+    p.clear()
+    assert.equal(p.inspect().armed,false)
+    assert.throws(()=>p.clear(),/No pending/)
+  }finally{await p.close()}
+})

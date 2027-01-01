@@ -8,7 +8,10 @@ import {load,backend,identity} from '../../lambda/pricing.mjs'
 const {gate,lease}=workerData
 const guest=await load('debug',stop)
 function stop(frame){
-  if(Atomics.compareExchange(gate,0,1,2)!==1)return
+  const target=Atomics.load(gate,0)
+  frame.line??=identity.line
+  if(target!==-frame.line && !(target===1&&frame.line===identity.line))return
+  if(Atomics.compareExchange(gate,0,target,2)!==target)return
   parentPort.postMessage({frame:{...frame,build:guest.id}})
   const result=Atomics.wait(gate,0,2,lease)
   Atomics.store(gate,0,0)

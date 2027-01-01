@@ -1,0 +1,34 @@
+name: Capture Atto demos
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/live-breakpoints]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: |
+          npm install --ignore-scripts --no-audit --no-fund --prefix .build playwright-core@1.56.1 @ffmpeg-installer/linux-x64@4.1.0
+          export FFMPEG="$PWD/.build/node_modules/@ffmpeg-installer/linux-x64/ffmpeg"
+          export DEMO_DIR="$(mktemp -d)"
+          node live.mjs &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          cp tools/record.cjs .build/
+          sleep 2
+          node .build/record.cjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Atto-live-recordings
+          path: movies/*.mp4
+          if-no-files-found: error
+          retention-days: 7

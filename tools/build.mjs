@@ -19,7 +19,15 @@ if(['rs','wasmtime'].includes(backend)){
   if(origin!=='ed47a3f91b6dfecb88b52484ba8ea200d9cbb5ec821a4f16bda3d4ca5474d635') throw Error('Compiler digest mismatch')
   const {createCompiler}=await import(pathToFileURL(site+'/play/src/compiler.js'))
   const compiler=await createCompiler(bytes)
-  compile=src=>{
+  compile=(src,key)=>{
+    // Emit the debug imports at build time. The .atto file keeps its original lines.
+    if(key==='debug'){
+      const lines=src.split('\n')
+      if(lines[3].trim()!=='if subtotal > threshold then'||lines[7].trim()!=='return fee;')throw Error('Update checkout site map')
+      lines[3]='stdio.println(subtotal); stdio.println(threshold); '+lines[3]
+      lines[7]='stdio.println(fee); '+lines[7]
+      src=lines.join('\n')
+    }
     const res=compiler.compile(src)
     if(!res.ok)throw Error(JSON.stringify(res.diagnostics))
     return Buffer.from(res.wasm).toString('base64')+'\n'
@@ -29,8 +37,8 @@ if(['rs','wasmtime'].includes(backend)){
   compile=(src,key)=>{
     const code=compileCheckedI32GuardedV1(src)
     if(key!=='debug')return code
-    const marked=code.replace('main(v0)','main(v0,stop)').replace('return (5n);','stop(v0,5n);return (5n);')
-    if(!marked.includes('stop(v0,5n)'))throw Error('Missing debug branch')
+    const marked=code.replace('main(v0){check(v0);','main(v0,stop){check(v0);stop(v0);').replace('return (5n);','stop(v0,5n);return (5n);')
+    if(!marked.includes('stop(v0);')||!marked.includes('stop(v0,5n)'))throw Error('Missing debug branch')
     return marked
   }
 }
