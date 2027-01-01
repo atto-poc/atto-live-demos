@@ -1,4 +1,4 @@
-import {readFileSync as read} from 'node:fs'
+import {existsSync,readFileSync as read} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
@@ -7,7 +7,9 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 export const backend=process.env.ATTO_BACKEND||'rs'
 if(!['rs','js','forge','llvm','mini','cranelift','net','java','wasmtime'].includes(backend))throw Error('Unknown backend')
 const folder=['rs','js'].includes(backend)?'compiled':'.build/'+backend
-const manifest=JSON.parse(read(new URL(folder+'/'+backend+'.json',root)))
+const manifestFile=new URL(folder+'/'+backend+'.json',root)
+if(!existsSync(manifestFile))throw Error('No '+backend+' build. Run bash tools/ci.sh '+backend)
+const manifest=JSON.parse(read(manifestFile))
 export async function load(key,stop){
   const entry=manifest.entries[key]
   const file=new URL(entry.output,root)
@@ -57,13 +59,18 @@ export async function load(key,stop){
 }
 // One bounded, stateless request. Used both in process and over stdin.
 export function quote(guest,cents){return {shipping:guest.price(cents),build:guest.id}}
-if(import.meta.main){
+async function answer(){
   let input=''
   for await(const chunk of process.stdin){input+=chunk;if(input.length>2048)throw Error('Request too large')}
-  const {provider,requestId,command}=JSON.parse(input)
-  if(!/^[a-z0-9-]{1,64}$/i.test(requestId)||typeof requestId!=='string'||provider!=='local'||command.schemaVersion!=='atto.worker-command.v1'||
-    command.operation!=='shipping'||!['v1','v2'].includes(command.payload.version)) throw Error('Invalid shipping request')
-  console.log(JSON.stringify({provider,requestId,ok:true,operation:'shipping',result:quote(await load(command.payload.version),command.payload.cents)}))
+  const {provider,requestId,command}=JSON.parse(input)??{}
+  if(typeof requestId!=='string'||!/^[a-z0-9-]{1,64}$/i.test(requestId)||provider!=='local'||command?.schemaVersion!=='atto.worker-command.v1'||
+    command.operation!=='shipping'||!['v1','v2'].includes(command.payload?.version)) throw Error('Invalid shipping request')
+  return {provider,requestId,ok:true,operation:'shipping',result:quote(await load(command.payload.version),command.payload.cents)}
+}
+if(import.meta.main){
+  const reply=await answer().catch(e=>({ok:false,error:e instanceof SyntaxError?'Invalid JSON':e.message}))
+  if(!reply.ok)process.exitCode=1
+  console.log(JSON.stringify(reply))
 }
 export const identity={
   compiler:backend+'@'+manifest.origin,

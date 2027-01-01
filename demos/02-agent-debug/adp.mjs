@@ -2,7 +2,7 @@
 import {createServer} from 'node:net'
 import {createHash,randomUUID} from 'node:crypto'
 import {identity} from '../../lambda/pricing.mjs'
-export function listen(port,debug){
+export function adpServer(debug){
   const {file,line,compiler,profile,artifact}=identity
   const site={ordinal:0,semantic_id:'checkout.shipping.'+artifact,kind:'statement',
     symbol:'checkout.shipping',file,line,fields:['subtotal','fee',...(profile==='wasm'?['threshold']:[])].map(name=>({name,ty:'int'}))}
@@ -21,7 +21,8 @@ export function listen(port,debug){
       }
       if(Date.now()>=expires)return {type:'error',message:'Session expired'}
       switch(method){
-        case 'ping':return {type:'pong',session_expires_ms:expires}
+        // A ping renews the session, as in the upstream agent.
+        case 'ping':expires=Date.now()+120000;return {type:'pong',session_expires_ms:expires}
         case 'info':return {type:'info',build,jit:{enabled:false,threshold:0,compiled_patches:0},sites:1,armed_sites:debug.inspect().armed?1:0,patches:0,events_dropped:debug.dropped()}
         case 'sites':if(!p.filter)return {type:'sites',sites:[site],total:1};break
         case 'patches':return {type:'patches',patches:[]}
@@ -51,5 +52,5 @@ export function listen(port,debug){
     })
   })
   server.maxConnections=8
-  return server.listen(port,'127.0.0.1')
+  return server
 }

@@ -51,8 +51,26 @@ The [Stack CLI](https://github.com/atto-stack/atto-stack-cli) needs a certified 
 
 Use a trusted single-user machine. The UI and control API are unauthenticated loopback listeners on PORT (7421) and PORT+1. Never forward them. For a private control socket set DEMO_TRANSPORT=unix and the same DEMO_DIR in every process, including MCP. ADP_PORT optionally enables a separate read-only loopback listener. Ctrl+C stops the local show.
 
+The dashboard stays on loopback without authentication even with a Unix socket, so the socket alone does not isolate the stage from other local users. `watch` keeps running across a restart and shows the new PID.
+
+## If something goes wrong
+
+| Message | What to do |
+| --- | --- |
+| Port … is in use | Another program holds the port. Stop it, or set the variable that the message names. |
+| Another stage is using … | One stage may use a ledger at a time. Stop the other stage or set a different DEMO_DIR. |
+| Different build pair | The ledger belongs to other artifacts. Use a fresh DEMO_DIR. |
+| No stage at … | Start the stage, then check that PORT, DEMO_TRANSPORT and DEMO_DIR match in both terminals. |
+| The browser shows “Open http://127.0.0.1:…” | Use that address. `localhost` is refused on purpose. |
+| Failed requests is above zero | Run `node live.mjs status` and read `lastFailure`. |
+| Debugger stopped | Checkout keeps running. Restart the stage before demo 02. |
+
 For each new presentation add a folder in demos/ containing the question, cue sheet, runnable source, expected evidence and recovery steps. Keep shared infrastructure at the root.
 
 ## Verified run · 1 January 2027
 
 [Run 53195320484](https://github.com/atto-poc/atto-live-demos/actions/runs/53195320484) at [d330c1a](https://github.com/atto-poc/atto-live-demos/commit/d330c1a3a9716d12405a85cabd0b555ca6ca6495) passed all nine jobs. Each passed five tests covering canary distribution and reversal, lease expiry, live MCP and traffic, durable restart and stale-writer rejection, and a standalone pricing invocation. The JS job also operated the controls in Chrome and checked narrow-screen overflow. The rs job attached the upstream Rust MCP server over ADP and read the stopped order. These results cover the listed fixtures and local transports, with no Unix socket or production deployment qualification.
+
+## Contributing
+
+`main` takes changes through pull requests only, from people and agents alike. Run `node --test` first, then wait for both CI workflows to pass. The code is under the [MIT license](license.md).
