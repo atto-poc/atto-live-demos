@@ -1,0 +1,13 @@
+pub fnc main(): int {
+    int subtotal = 5000;
+    int threshold = 5000;
+    if subtotal > threshold then
+        return 0;
+    else
+        int fee = 5;
+        stdio.println(subtotal);
+        stdio.println(threshold);
+        stdio.println(fee);
+        return fee;
+    fi
+}

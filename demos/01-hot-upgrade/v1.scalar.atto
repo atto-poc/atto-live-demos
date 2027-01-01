@@ -1,0 +1,7 @@
+pub fnc main(): int {
+    if 4500 >= 5000 then
+        return 0;
+    else
+        return 5;
+    fi
+}

@@ -10,7 +10,7 @@
 <section><article><div class="row"><strong>Checkout traffic</strong><small>Last 60 seconds</small></div><div id="bars"></div><small>Mint · v1 &nbsp; / &nbsp; Pink · v2 target share</small><pre id="detail"></pre></article>
 <article><strong id="side"></strong><pre id="log"></pre></article></section>
 <div class="row" id="controls"></div><p role="alert" id="error"></p>
-<footer><small>LOCAL REHEARSAL &nbsp; / &nbsp; Node.js · synthetic orders · no production connection</small></footer>
+<footer><small>LOCAL · compiled Atto pricing · synthetic traffic · SQLite ledger</small></footer>
 <script>
 const $=id=>document.getElementById(id)
 let debug=false, busy=false
@@ -35,13 +35,13 @@ async function refresh(action='status'){
  const r=await fetch('/'+action,{method:'POST',headers:{'X-Stage':'1'},signal:AbortSignal.timeout(2000)})
  const s=await r.json()
  if(!r.ok)throw Error(s.error)
- $('health').textContent='● Connected  /  PID '+s.pid
+ $('health').textContent=s.mode+'  /  PID '+s.pid
  $('count').textContent=s.received.toLocaleString();$('rate').textContent=s.samples.at(-1)?.[0]??'—';$('failed').textContent=s.failures
  const p=s.debug
  $('value').textContent=debug?(p.frame?'Paused':p.armed?'Armed':'Running'):s.share+'%'
  $('bars').replaceChildren(...s.samples.map(([n,v])=>{const bar=document.createElement('span');bar.style.height=Math.min(100,n*4)+'%';bar.style.background='linear-gradient(to top,#ff80ad '+v+'%,#69e5ca '+v+'%)';bar.title=n+' receipts · '+v+'% v2 target';return bar}))
- $('detail').textContent=s.latest?'$45 order #'+s.latest.id+'  /  '+s.latest.version+'  /  shipping $'+s.latest.shipping/100+'\n'+s.v2Orders+' orders served by v2':'Waiting…'
- $('log').textContent=debug?(p.frame?JSON.stringify(p.frame,null,2)+'\nAuto-resume after 30s':'Free shipping from $50\nLast charge $'+p.lastCharge/100+'\nCompleted '+p.completed):s.events.join('\n')
+ $('detail').textContent=s.latest?'$45 order #'+s.latest.id+'  /  '+s.latest.version+'  /  shipping $'+s.latest.shipping/100+'\n'+s.v2Orders+' served by v2 · epoch '+s.epoch+' · build '+s.latest.build.slice(0,10):'Waiting…'
+ $('log').textContent=debug?(p.frame?JSON.stringify({...p.frame,build:p.frame.build.slice(0,12)},null,2)+'\nAuto-resume after 30s':'Free shipping from $50\nLast charge $'+p.lastCharge/100+'\nCompleted '+p.completed):s.events.join('\n')
  const enabled={arm:!p.frame&&!p.armed,resume:!!p.frame,canary:s.share===0,promote:s.share===10,rollback:s.share>0}
  for(const b of $('controls').children){b.disabled=!enabled[b.id];b.className=b.disabled?'':'action'}
  $('error').textContent=''

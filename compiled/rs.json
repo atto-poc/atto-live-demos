@@ -1,0 +1,24 @@
+{
+  "backend": "rs",
+  "origin": "ed47a3f91b6dfecb88b52484ba8ea200d9cbb5ec821a4f16bda3d4ca5474d635",
+  "entries": {
+    "v1": {
+      "path": "demos/01-hot-upgrade/v1.scalar.atto",
+      "source": "c934f7ab1c4a682d019a61f2618ee02ed6f7fa4096820c0303d26083547abe48",
+      "output": "compiled/v1.wasm.b64",
+      "artifact": "0a8d896f969655529c09b18805e555b7eda65a51ec4b3087bb62c7e20429fe7a"
+    },
+    "v2": {
+      "path": "demos/01-hot-upgrade/v2.scalar.atto",
+      "source": "f3163e9ac624104eb100641d2b9b158cccfac29d7e3b7db9ac4a5b47c3c39285",
+      "output": "compiled/v2.wasm.b64",
+      "artifact": "0b78da6d3075901d9781903509e82fc8f4502dce999a4b16ae3cdd9e8db29e6a"
+    },
+    "debug": {
+      "path": "demos/02-agent-debug/debug.probe.atto",
+      "source": "6419b97200ac4f62868dc2e4b04650dc6547eaec09d0a0956b51fa61fe57e127",
+      "output": "compiled/debug.wasm.b64",
+      "artifact": "3967e3cb460196c33cdf2a771576dca2616e3901cc235458969da822ae9dfc05"
+    }
+  }
+}

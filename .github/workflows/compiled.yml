@@ -1,0 +1,29 @@
+name: Compiled checkout
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  pricing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [rs, js, forge, llvm, cranelift, java, net, mini]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        if: matrix.backend == 'java'
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: actions/setup-dotnet@v4
+        if: matrix.backend == 'net'
+        with:
+          dotnet-version: 10.0.x
+      - run: bash tools/ci.sh ${{ matrix.backend }}

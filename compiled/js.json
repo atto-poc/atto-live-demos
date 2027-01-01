@@ -1,0 +1,24 @@
+{
+  "backend": "js",
+  "origin": "8724c72dc409743d8abfc8ee93f0af3a02868d83",
+  "entries": {
+    "v1": {
+      "path": "demos/01-hot-upgrade/v1.js.atto",
+      "source": "cd3006e6126bbaecd47d59070db407185b8ed8fb761d0831653f831318d1a717",
+      "output": "compiled/v1.mjs",
+      "artifact": "979c8a55b4e987ff95898f42575409e8a9df3cba93da4a76889f37cd2baa4eb0"
+    },
+    "v2": {
+      "path": "demos/01-hot-upgrade/v2.js.atto",
+      "source": "ba79c5451b2fc0efc3eeff36ccca2ba1922a6c8094381e048408a0b3c2fd2b4b",
+      "output": "compiled/v2.mjs",
+      "artifact": "bbc0d8a2a0e2dbefb86869e44dc8c320be82953ed249e74c42334b83517d7788"
+    },
+    "debug": {
+      "path": "demos/02-agent-debug/debug.js.atto",
+      "source": "42e7bc7afaf8e69dcf7156923ea10c12b6349195ba4359fe1fe7093dbe03a1ff",
+      "output": "compiled/debug.mjs",
+      "artifact": "a100c5b5472b1a4b2d5436dc64b432b09d958c4a31d0124cb1da2400c6903206"
+    }
+  }
+}

@@ -1,7 +1,8 @@
+import {backend} from './lambda/pricing.mjs'
 import http from 'node:http'
 import {readFileSync,mkdirSync,lstatSync} from 'node:fs'
 import {homedir} from 'node:os'
-import {checkout} from './demos/01-hot-upgrade/release.mjs'
+import {checkout} from './stack/checkout.mjs'
 import {probe} from './demos/02-agent-debug/probe.mjs'
 
 const dir = process.env.DEMO_DIR || homedir()+'/.atto-live-demos'
@@ -26,11 +27,11 @@ export function call(action) {
     r.end()
   })
 }
-function serve() {
+async function serve() {
   mkdirSync(dir,{mode:0o700,recursive:true})
   const info=lstatSync(dir)
   if(!info.isDirectory() || info.uid!==process.getuid() || (info.mode & 0o077)) throw Error('Use a private DEMO_DIR')
-  const shop=checkout(), events=[], samples=[]
+  const shop=await checkout(dir+'/'+backend+'.sqlite'), events=[], samples=[]
   let sent=0, failures=0, received=0
   function log(message){
     events.unshift(new Date().toISOString().slice(11,19)+'  '+message)
@@ -38,7 +39,7 @@ function serve() {
     console.log(events[0])
   }
   const debug=probe(log)
-  const state=()=>({mode:'Node rehearsal',pid:process.pid,...shop.stats(),sent,received,failures,samples,events,debug:debug.inspect()})
+  const state=()=>({mode:'Compiled Atto · '+backend,pid:process.pid,...shop.stats(),sent,received,failures,samples,events,debug:debug.inspect()})
   const actions=new Map([
     ['status',()=>{}],['canary',()=>shop.route(10)],['promote',()=>shop.route(100)],
     ['rollback',()=>shop.route(0)],['arm',debug.arm],['resume',debug.resume]
@@ -72,12 +73,11 @@ function serve() {
   const api=http.createServer(handler(false))
   const ui=http.createServer(handler(true))
   api.listen(unix?socketPath:{host:'127.0.0.1',port:port+1},()=>ui.listen(port,'127.0.0.1',()=>{
-    log('Node rehearsal • http://'+host)
+    log('Compiled Atto · '+backend+' • http://'+host)
     setInterval(async()=>{
       sent++
       try {await call('buy');received++}catch{failures++}
     },50)
-    setInterval(debug.tick,250)
     let prev=0
     setInterval(()=>{samples.push([received-prev,shop.stats().share]);prev=received;samples.splice(0,Math.max(0,samples.length-60))},1000)
   }))
@@ -85,7 +85,7 @@ function serve() {
 }
 if(import.meta.main){
   const action=process.argv[2]||'serve'
-  if(action==='serve') serve()
+  if(action==='serve') await serve()
   else if(action==='watch'){
     while(true){
       const s=await call('status')

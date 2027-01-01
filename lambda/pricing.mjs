@@ -1,0 +1,64 @@
+import {readFileSync as read} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {spawnSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
+const root=new URL('../',import.meta.url)
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
+export const backend=process.env.ATTO_BACKEND||'rs'
+if(!['rs','js','forge','llvm','mini','cranelift','net','java'].includes(backend))throw Error('Unknown backend')
+const folder=['rs','js'].includes(backend)?'compiled':'.build/'+backend
+const manifest=JSON.parse(read(new URL(folder+'/'+backend+'.json',root)))
+export async function load(key,stop){
+  const entry=manifest.entries[key]
+  const file=new URL(entry.output,root)
+  const bytes=read(file)
+  if(manifest.backend!==backend||hash(bytes)!==entry.artifact||hash(read(new URL(entry.path,root)))!==entry.source)
+    throw Error('Stale '+key+' build. Recompile before running.')
+  let invoke
+  if(backend==='rs'){
+    const mod=new WebAssembly.Module(Buffer.from(bytes.toString(),'base64'))
+    invoke=()=>{
+      const values=[]
+      const guest=new WebAssembly.Instance(mod,{atto:{
+        print_i64(n){
+          values.push(Number(n))
+          if(values.length===3)stop?.({subtotal:values[0],threshold:values[1],fee:values[2]*100,site:entry.path+':9',scope:'inside Wasm guest'})
+        },print_newline(){}
+      }})
+      const result=guest.exports.main()
+      if(guest.exports.panic_code.value!=0) throw Error('Guest panic')
+      return Number(result)
+    }
+  }else if(backend==='js'){
+    const guest=await import(file)
+    invoke=cents=>Number(guest.main(BigInt(cents)))
+  }else{
+    invoke=()=>{
+      const p=spawnSync(fileURLToPath(file),[],{timeout:1500,maxBuffer:4096,encoding:'utf8'})
+      if(p.error||p.signal)throw p.error||Error('Guest terminated')
+      if(backend==='forge'||backend==='java'){
+        if(p.status!==0||!/^([05])$/.test(p.stdout.trim()))throw Error('Invalid output')
+        return Number(p.stdout)
+      }
+      if(![0,5].includes(p.status))throw Error('Unexpected guest exit '+p.status)
+      return p.status
+    }
+  }
+  return {id:entry.artifact,price(cents){
+    if(cents!==(key==='debug'?5000:4500))throw Error('Outside compiled fixture')
+    const fee=invoke(cents)*100
+    if(![0,500].includes(fee))throw Error('Invalid shipping quote')
+    if(backend!=='rs'&&stop)stop({subtotal:cents,fee,site:entry.path,scope:'host after guest return'})
+    return fee
+  }}
+}
+// One bounded, stateless request. Used both in process and over stdin.
+export function quote(guest,cents){return {shipping:guest.price(cents),build:guest.id}}
+if(import.meta.main){
+  let input=''
+  for await(const chunk of process.stdin){input+=chunk;if(input.length>2048)throw Error('Request too large')}
+  const {requestId,command}=JSON.parse(input)
+  if(!/^[a-z0-9-]{1,64}$/i.test(requestId)||typeof requestId!=='string'||command.schemaVersion!==1||
+    command.operation!=='shipping'||!['v1','v2'].includes(command.payload.version)) throw Error('Invalid shipping request')
+  console.log(JSON.stringify({requestId,...quote(await load(command.payload.version),command.payload.cents)}))
+}
