@@ -78,6 +78,6 @@ test('receipts and rollout survive restart, stale epoch cannot write',async t=>{
   c.close()
 })
 test('standalone stateless pricing',()=>{
-  const input=JSON.stringify({requestId:'stage-1',command:{schemaVersion:1,operation:'shipping',payload:{version:'v2',cents:4500}}})
-  assert.equal(JSON.parse(execFileSync(process.execPath,['lambda/pricing.mjs'],{input})).shipping,0)
+  const input=JSON.stringify({provider:'local',requestId:'stage-1',command:{schemaVersion:'atto.worker-command.v1',operation:'shipping',payload:{version:'v2',cents:4500}}})
+  assert.equal(JSON.parse(execFileSync(process.execPath,['lambda/pricing.mjs'],{input})).result.shipping,0)
 })

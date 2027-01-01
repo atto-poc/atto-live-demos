@@ -14,8 +14,8 @@ case "$backend" in
     "$root/target/debug/atto-mini" emit-object < "$src" > "$out.o"
     cc -nostdlib -static "$root/runtime/linux_x86_64_start.S" "$out.o" -o "$out" ;;
   cranelift)
-    "$root/target/debug/orescranelift" emit-hosted-nominal-object-v1 "$src" > "$out.o"
-    bash "$root/../atto-source.llvm/scripts/build-native-source-cli.sh" "$out.o" "$out" ;;
+    "$root/target/debug/orescranelift" emit-object "$src" > "$out.o"
+    cc -std=c11 "$out.o" tools/cranelift.c -o "$out" ;;
   net)
     mkdir -p "$out.src"
     cp "$src" "$out.src/main.atto"

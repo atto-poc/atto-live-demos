@@ -57,8 +57,15 @@ export function quote(guest,cents){return {shipping:guest.price(cents),build:gue
 if(import.meta.main){
   let input=''
   for await(const chunk of process.stdin){input+=chunk;if(input.length>2048)throw Error('Request too large')}
-  const {requestId,command}=JSON.parse(input)
-  if(!/^[a-z0-9-]{1,64}$/i.test(requestId)||typeof requestId!=='string'||command.schemaVersion!==1||
+  const {provider,requestId,command}=JSON.parse(input)
+  if(!/^[a-z0-9-]{1,64}$/i.test(requestId)||typeof requestId!=='string'||provider!=='local'||command.schemaVersion!=='atto.worker-command.v1'||
     command.operation!=='shipping'||!['v1','v2'].includes(command.payload.version)) throw Error('Invalid shipping request')
-  console.log(JSON.stringify({requestId,...quote(await load(command.payload.version),command.payload.cents)}))
+  console.log(JSON.stringify({provider,requestId,ok:true,operation:'shipping',result:quote(await load(command.payload.version),command.payload.cents)}))
+}
+export const identity={
+  compiler:backend+'@'+manifest.origin,
+  profile:backend==='rs'?'wasm':backend==='js'?'js':'native',
+  artifact:manifest.entries.debug.artifact,
+  file:manifest.entries.debug.path,
+  line:backend==='rs'?9:1
 }

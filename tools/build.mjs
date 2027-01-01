@@ -29,7 +29,7 @@ if(backend==='rs'){
 const manifest={backend,origin,entries:{}}
 for(const key of ['v1','v2','debug']){
   const dir=key==='debug'?'02-agent-debug':'01-hot-upgrade'
-  const profile=['java','net','cranelift'].includes(backend)?'brace':backend==='js'?'js':backend==='rs'&&key==='debug'?'probe':'scalar'
+  const profile=backend==='mini'&&key!=='debug'?'mini':['java','net','cranelift'].includes(backend)?'brace':backend==='js'?'js':backend==='rs'&&key==='debug'?'probe':'scalar'
   const path='demos/'+dir+'/'+key+'.'+profile+'.atto'
   const source=read(path,'utf8')
   const output=out+'/'+key+(backend==='rs'?'.wasm.b64':backend==='js'?'.mjs':'')

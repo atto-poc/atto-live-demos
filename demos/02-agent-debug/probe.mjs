@@ -3,8 +3,13 @@ export function probe(log,lease=30000){
   const gate=new Int32Array(new SharedArrayBuffer(4))
   const worker=new Worker(new URL('./worker.mjs',import.meta.url),{workerData:{gate,lease}})
   let frame=null,completed=0,lastCharge=null
+  const history=[];let seq=0
   worker.on('message',m=>{
-    if(m.frame){frame=m.frame;log('Stopped • '+frame.scope)}
+    if(m.frame){frame=m.frame;
+      const {subtotal,fee,threshold}=frame
+      history.push({seq:++seq,unix_ms:Date.now(),patch:'one-shot',site:0,kind:'statement',symbol:'checkout.shipping',fields:{subtotal,fee,threshold},ctx:{scope:frame.scope}})
+      if(history.length>32)history.shift()
+      log('Stopped • '+frame.scope)}
     else if(m.reason){frame=null;log(m.reason+' resumed checkout')}
     else {completed=m.completed;lastCharge=m.lastCharge}
   })
@@ -17,5 +22,5 @@ export function probe(log,lease=30000){
     frame=null
     Atomics.notify(gate,0)
   }
-  return {arm,resume,inspect:()=>({armed:Atomics.load(gate,0)===1,frame,completed,lastCharge}),close:()=>worker.terminate()}
+  return {arm,resume,events:()=>history,dropped:()=>seq-history.length,inspect:()=>({armed:Atomics.load(gate,0)===1,frame,completed,lastCharge}),close:()=>worker.terminate()}
 }

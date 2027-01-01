@@ -1,3 +1,4 @@
+import {listen} from './demos/02-agent-debug/adp.mjs'
 import {backend} from './lambda/pricing.mjs'
 import http from 'node:http'
 import {readFileSync,mkdirSync,lstatSync} from 'node:fs'
@@ -39,6 +40,7 @@ async function serve() {
     console.log(events[0])
   }
   const debug=probe(log)
+  if(process.env.ADP_PORT)listen(Number(process.env.ADP_PORT),debug)
   const state=()=>({mode:'Compiled Atto · '+backend,pid:process.pid,...shop.stats(),sent,received,failures,samples,events,debug:debug.inspect()})
   const actions=new Map([
     ['status',()=>{}],['canary',()=>shop.route(10)],['promote',()=>shop.route(100)],
