@@ -32,7 +32,8 @@ export async function load(key,stop){
       const guest=new WebAssembly.Instance(mod,{atto:{
         print_i64(n){
           values.push(Number(n))
-          if(values.length===3)stop?.({subtotal:values[0],threshold:values[1],fee:values[2]*100,site:entry.path+':9',scope:'inside Wasm guest'})
+          if(values.length===2)stop?.({subtotal:values[0],threshold:values[1],line:4,site:entry.path+':4',scope:'inside Wasm guest'})
+          if(values.length===3)stop?.({subtotal:values[0],threshold:values[1],fee:values[2]*100,line:8,site:entry.path+':8',scope:'inside Wasm guest'})
         },print_newline(){}
       }})
       const result=guest.exports.main()
@@ -41,7 +42,7 @@ export async function load(key,stop){
     }
   }else if(backend==='js'){
     const guest=await import('data:text/javascript;base64,'+bytes.toString('base64'))
-    invoke=cents=>Number(guest.main(BigInt(cents),(amount,dollars)=>stop?.({subtotal:Number(amount),fee:Number(dollars)*100,scope:'inside emitted JS',site:entry.path+':5'})))
+    invoke=cents=>Number(guest.main(BigInt(cents),(amount,dollars)=>stop?.({subtotal:Number(amount),...(dollars===undefined?{line:2}:{fee:Number(dollars)*100,line:5}),scope:'inside emitted JS',site:entry.path+(dollars===undefined?':2':':5')})))
   }else{
     invoke=()=>{
       verifyNative()
@@ -95,5 +96,9 @@ export const identity={
   profile:backend==='rs'?'wasm':backend==='js'?'js':'native',
   artifact:manifest.entries.debug.assembly??manifest.entries.debug.artifact,
   file:manifest.entries.debug.path,
-  line:backend==='rs'?9:backend==='js'?5:1
+  line:backend==='rs'?8:backend==='js'?5:1
 }
+export const sites=(backend==='rs'?[4,8]:backend==='js'?[2,5]:[1]).map((line,ordinal)=>({
+  line,ordinal,file:identity.file,build:identity.artifact,
+  label:backend==='rs'||backend==='js'?read(new URL(identity.file,root),'utf8').split('\n')[line-1].trim():'main · result boundary'
+}))

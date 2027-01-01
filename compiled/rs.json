@@ -16,9 +16,9 @@
     },
     "debug": {
       "path": "demos/02-agent-debug/debug.probe.atto",
-      "source": "6419b97200ac4f62868dc2e4b04650dc6547eaec09d0a0956b51fa61fe57e127",
+      "source": "21433e1ebf590e326708cef0edb569f64f5fe00644ba8cf22772db8d692c6eec",
       "output": "compiled/debug.wasm.b64",
-      "artifact": "3967e3cb460196c33cdf2a771576dca2616e3901cc235458969da822ae9dfc05"
+      "artifact": "272153578e9d75e7e5f047b8465c523d70ed8c0942e5cff9f94aa71ad0a6fd0e"
     }
   }
 }

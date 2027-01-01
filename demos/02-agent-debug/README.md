@@ -21,8 +21,8 @@ Start the [stage](../../README.md), select Agent debugging and register this loc
 
 ## Where the stop occurs
 
-- **rs** suspends the Wasm guest during its third print import before returning. The guest reports subtotal, threshold and fee.
-- **js** stops at a build-time hook in the emitted fee branch.
+- **rs** suspends the Wasm guest during a build-inserted print import. The guest reports subtotal, threshold and fee.
+- **js** stops at build-time hooks before comparison and in the fee branch.
 - **Forge and Java** use generated C++ or C return probes. **LLVM**, **Cranelift**, **Mini** and **.NET** hold the compiled process at its result boundary. The frame shows the process ID and computed fee. The host supplies the fixed basket amount.
 - **Wasmtime** uses a host stop after the development runner returns. Its scalar admission profile forbids the print imports.
 
@@ -38,3 +38,11 @@ target/debug/atto-debug attach tcp:127.0.0.1:7420
 ```
 
 For the upstream read-only MCP server use `target/debug/atto-debug mcp tcp:127.0.0.1:7420`. Request debug_info, debug_sites and debug_events after arming via the stage. The ADP bridge exposes the checkout site and the last 32 stops. Other ADP operations may return unsupported. The separate stage MCP server above owns arm and resume. Keep both local.
+
+## On-demand breakpoints
+
+Start checkout first. In the debug tab click a numbered probe to pause the next matching order. The CLI equivalent for the default Wasm demo is `node live.mjs arm 4`. Use `node live.mjs clear` to disarm a pending stop or `node live.mjs resume` after a hit.
+
+An agent calls inspect, selects an entry in debug.sites, then calls arm with its numeric line and exact build digest. A missing line or a stale build is rejected. Only one one-shot stop can be active. An empty arm request still selects the result site. Read-only clients cannot control execution.
+
+The demo build driver adds fixed probes before compilation for Wasm (4 and 8) and during JS emission (2 and 5). Other backends expose one result boundary with selector 1, not a physical source location. No agent code is injected. Run the Capture Atto demos workflow to record both presentations from Chrome.

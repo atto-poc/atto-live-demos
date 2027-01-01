@@ -12,7 +12,7 @@ const transport = process.env.DEMO_TRANSPORT || 'tcp'
 const unix = transport==='unix'
 const port = Number(process.env.PORT || 7421)
 const maxReply = 1_000_000
-const usage = 'Usage: node live.mjs [serve|watch|status|canary|promote|rollback|arm|resume]'
+const usage = 'Usage: node live.mjs [serve|watch|status|canary|promote|rollback|arm [line]|clear|resume]'
 
 const validPort=n=>Number.isInteger(n)&&n>=1024&&n<=65534
 
@@ -88,7 +88,7 @@ async function serve() {
   const info=lstatSync(dir)
   if(!info.isDirectory() || info.uid!==process.getuid() || (info.mode & 0o077)) throw Error('DEMO_DIR must be a real directory that you own with mode 700: '+dir)
   // Loaded here so that the CLI and MCP clients need neither guests nor SQLite.
-  const {backend}=await import('./lambda/pricing.mjs')
+  const {backend,sites}=await import('./lambda/pricing.mjs')
   const {checkout,claim}=await import('./stack/checkout.mjs')
   const {adpServer}=await import('./demos/02-agent-debug/adp.mjs')
   const ledger=dir+'/'+backend+'.sqlite'
@@ -100,12 +100,13 @@ async function serve() {
     events.splice(7)
     console.log(events[0])
   }
-  const debug=probe(log)
+  const debug=probe(log,30000,sites)
   const state=()=>({mode:'Compiled Atto · '+backend,pid:process.pid,...shop.stats(),sent,received,failures,lastFailure,samples,events,debug:debug.inspect()})
   const actions=new Map([
     ['status',()=>{}],['canary',()=>shop.route(10)],['promote',()=>shop.route(100)],
-    ['rollback',()=>shop.route(0)],['arm',()=>debug.arm()],['resume',()=>debug.resume()]
+    ['rollback',()=>shop.route(0)],['arm',()=>debug.arm()],['clear',()=>debug.clear()],['resume',()=>debug.resume()]
   ])
+  for(const {line,build} of sites) actions.set('arm/'+line+'/'+build,()=>debug.arm(line,build))
   const host='127.0.0.1:'+port
   const page=readFileSync(new URL('./stage.html',import.meta.url),'utf8')
   const policy=contentPolicy(page)
@@ -128,6 +129,7 @@ async function serve() {
         if(req.method!=='POST'||(web && req.headers['x-stage']!=='1')) throw Error('Invalid request')
         if(!web && !unix && (req.headers.origin || req.headers.host!=='127.0.0.1:'+(port+1) || req.headers['x-stage']!=='1')) throw Error('Invalid client')
         if(!web && key==='buy') return res.end(JSON.stringify(shop.buy(4500)))
+        if(key.startsWith('arm/')&&!actions.has(key))throw Error('No matching probe for that line and build. Inspect available sites.')
         if(!actions.has(key)) throw Error('Unknown command')
         actions.get(key)()
         if(['canary','promote','rollback'].includes(key)) log(key+' • v2 traffic '+shop.stats().share+'%')
@@ -171,7 +173,14 @@ async function watch() {
 async function main() {
   const [action='serve',...extra]=process.argv.slice(2)
   const commands=new Map([['serve',serve],['watch',watch]])
-  for(const name of ['status','canary','promote','rollback','arm','resume']) commands.set(name,async()=>console.log(JSON.stringify(await call(name),null,2)))
+  for(const name of ['status','canary','promote','rollback','arm','clear','resume']) commands.set(name,async()=>console.log(JSON.stringify(await call(name),null,2)))
+  if(action==='arm'&&extra.length===1&&/^[1-9][0-9]*$/.test(extra[0])){
+    const {debug}=await call('status')
+    const site=debug.sites.find(s=>s.line===Number(extra[0]))
+    if(!site)throw Error('Available lines: '+debug.sites.map(s=>s.line).join(', '))
+    console.log(JSON.stringify(await call('arm/'+site.line+'/'+site.build),null,2))
+    return
+  }
   if(extra.length || !commands.has(action)) throw Error(usage)
   await commands.get(action)()
 }

@@ -5,9 +5,6 @@ pub fnc main(): int {
         return 0;
     else
         int fee = 5;
-        stdio.println(subtotal);
-        stdio.println(threshold);
-        stdio.println(fee);
         return fee;
     fi
 }

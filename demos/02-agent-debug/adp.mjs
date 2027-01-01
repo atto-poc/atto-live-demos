@@ -1,12 +1,12 @@
 // Read-only ADP v1 subset for the upstream atto-debug client.
 import {createServer} from 'node:net'
 import {createHash,randomUUID} from 'node:crypto'
-import {identity} from '../../lambda/pricing.mjs'
+import {identity,sites} from '../../lambda/pricing.mjs'
 export function adpServer(debug){
   const {file,line,compiler,profile,artifact}=identity
-  const site={ordinal:0,semantic_id:'checkout.shipping.'+artifact,kind:'statement',
-    symbol:'checkout.shipping',file,line,fields:['subtotal','fee',...(profile==='wasm'?['threshold']:[])].map(name=>({name,ty:'int'}))}
-  const build={compiler,profile,static_manifest_sha256:createHash('sha256').update(JSON.stringify([site])).digest('hex'),
+  const catalog=sites.map(({line,ordinal})=>({ordinal,semantic_id:'checkout.shipping.'+artifact+'.'+line,kind:'statement',
+    symbol:'checkout.shipping',file,line,fields:['subtotal',...(ordinal===sites.length-1?['fee']:[]),...(profile==='wasm'?['threshold']:[])].map(name=>({name,ty:'int'}))}))
+  const build={compiler,profile,static_manifest_sha256:createHash('sha256').update(JSON.stringify(catalog)).digest('hex'),
     instance:'local-checkout',boot_id:randomUUID(),pid:process.pid}
   const server=createServer(socket=>{
     let pending=Buffer.alloc(0),session,expires
@@ -23,8 +23,8 @@ export function adpServer(debug){
       switch(method){
         // A ping renews the session, as in the upstream agent.
         case 'ping':expires=Date.now()+120000;return {type:'pong',session_expires_ms:expires}
-        case 'info':return {type:'info',build,jit:{enabled:false,threshold:0,compiled_patches:0},sites:1,armed_sites:debug.inspect().armed?1:0,patches:0,events_dropped:debug.dropped()}
-        case 'sites':if(!p.filter)return {type:'sites',sites:[site],total:1};break
+        case 'info':return {type:'info',build,jit:{enabled:false,threshold:0,compiled_patches:0},sites:catalog.length,armed_sites:debug.inspect().armed?1:0,patches:0,events_dropped:debug.dropped()}
+        case 'sites':if(!p.filter)return {type:'sites',sites:catalog,total:catalog.length};break
         case 'patches':return {type:'patches',patches:[]}
         case 'poll':{
           const events=debug.events().filter(e=>e.seq>(p.after_seq??0)).slice(0,p.max??32)

@@ -2,6 +2,8 @@
 <link rel="icon" href="data:,"><title>AttoLang • Live checkout</title>
 <style>
 *{box-sizing:border-box}body{background:#10121a;color:#f7f6ff;font:17px system-ui;margin:4vh auto;width:min(1120px,92%)}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}strong{font-size:24px}i{color:#ff619a}small,label,pre,em{font:15px/1.6 monospace;color:#b3b9d2}em{color:#69e5ca}h1{font-size:clamp(30px,5vw,62px);letter-spacing:-.05em;margin:4vh 0 2vh}nav{justify-content:start;margin:24px 0}button{font:bold 16px system-ui;color:white;background:#292d40;border:1px solid #444861;padding:12px 18px;border-radius:9px;cursor:pointer}button:hover{border-color:white}button.active,.action{background:#ff80ad;color:#191220;border-color:transparent}button:disabled{opacity:.35;cursor:default}article{background:#191c29;border:1px solid #303448;border-radius:16px;padding:22px;flex:1;min-width:0}b{display:block;font-size:clamp(23px,3vw,40px);font-variant-numeric:tabular-nums}section{display:grid;grid-template-columns:1.45fr 1fr;gap:14px;margin:14px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:0}#bars{display:flex;align-items:end;gap:3px;height:125px;margin:18px 0;border-bottom:1px solid #484e66}span{width:1.5%;border-radius:3px 3px 0 0}#error{color:#ff9a9a}footer{margin-top:20px} @media(max-width:760px){section{grid-template-columns:1fr}.row article{flex:1 1 40%}body{font-size:15px}article{padding:14px}}
+#sites{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:15px}#sites button{font:16px monospace}#sites .hit{color:#69e5ca;border-color:#69e5ca}
+@media(min-width:900px){body{margin:22px auto}h1{margin:18px 0;font-size:48px}nav{margin:16px 0}article{padding:17px}#bars{height:95px}section{min-height:265px}}
 </style>
 <header><strong><i>▲</i> AttoLang &nbsp; / &nbsp; Live demos</strong><em id="health">Connecting…</em></header>
 <nav><button id="one">01 &nbsp; Hot upgrade</button><button id="two">02 &nbsp; Agent debugging</button></nav>
@@ -9,7 +11,7 @@
 <div class="row"><article><label>Receipts</label><b id="count">—</b></article><article><label>Orders / s</label><b id="rate">—</b></article><article><label>Failed requests</label><b id="failed">—</b></article><article><label id="metric"></label><b id="value">—</b></article></div>
 <section><article><div class="row"><strong>Checkout traffic</strong><small>Last 60 seconds</small></div><div id="bars"></div><small>Mint · v1 &nbsp; / &nbsp; Pink · v2 target share</small><pre id="detail"></pre></article>
 <article><strong id="side"></strong><pre id="log"></pre></article></section>
-<div class="row" id="controls"></div><p role="alert" id="error"></p>
+<div id="sites"></div><div class="row" id="controls"></div><p role="alert" id="error"></p>
 <footer><small>LOCAL · compiled Atto pricing · synthetic traffic · SQLite ledger</small></footer>
 <script>
 const $=id=>document.getElementById(id)
@@ -21,8 +23,8 @@ function select(d){
  $('title').textContent=d?'Why did $50 incur shipping?':'Change shipping under load.'
  $('metric').textContent=d?'Probe':'v2 traffic'
  $('side').textContent=d?'Debug order · separate flow':'Release history · UTC'
- $('controls').replaceChildren()
- for(const [id,name] of d?[['arm','Arm breakpoint'],['resume','Resume order']]:[['canary','Send 10% to v2'],['promote','Promote to 100%'],['rollback','Roll back to v1']]){
+ $('sites').replaceChildren();$('controls').replaceChildren()
+ for(const [id,name] of d?[['arm','Arm result'],['clear','Clear pending'],['resume','Resume order']]:[['canary','Send 10% to v2'],['promote','Promote to 100%'],['rollback','Roll back to v1']]){
   const button=document.createElement('button');button.id=id;button.textContent=name;button.onclick=()=>{button.disabled=true;refresh(id)};button.disabled=true;$('controls').append(button)
  }
  $('log').textContent=$('value').textContent='…'
@@ -44,7 +46,22 @@ async function refresh(action='status'){
  $('bars').replaceChildren(...s.samples.map(([n,v])=>{const bar=document.createElement('span');bar.style.height=Math.min(100,n*4)+'%';bar.style.background='linear-gradient(to top,#ff80ad '+v+'%,#69e5ca '+v+'%)';bar.title=n+' receipts · '+v+'% v2 target';return bar}))
  $('detail').textContent=s.latest?'$45 order #'+s.latest.id+'  /  '+s.latest.version+'  /  shipping $'+s.latest.shipping/100+'\n'+s.v2Orders+' served by v2 · epoch '+s.epoch+' · build '+s.latest.build.slice(0,10):'Waiting…'
  $('log').textContent=debug?(p.error?'Debugger stopped\n'+p.error+'\nCheckout is unaffected. Restart the stage to debug again.':p.frame?JSON.stringify({...p.frame,build:p.frame.build.slice(0,12)},null,2)+'\nAuto-resume after 30s':'Free shipping from $50\nLast charge '+(p.lastCharge==null?'—':'$'+p.lastCharge/100)+'\nCompleted '+p.completed):s.events.join('\n')
- const enabled={arm:!p.error&&!p.frame&&!p.armed,resume:!!p.frame,canary:s.share===0,promote:s.share===10,rollback:s.share>0}
+ if(debug){
+   const f=p.frame
+   if(f)$('log').textContent='Paused · '+f.site.split('/').pop()+'\n'+f.scope+'\nSubtotal     $'+f.subtotal/100+(f.threshold!=null?'\nThreshold    $'+f.threshold/100:'')+(f.fee!=null?'\nShipping     $'+f.fee/100:'')+'\nAuto-resume after 30s'
+   if(!$('sites').children.length)for(const site of p.sites){
+     const btn=document.createElement('button')
+     btn.id='line-'+site.line
+     btn.textContent='●  '+site.line+'   '+site.label
+     btn.onclick=()=>{btn.disabled=true;refresh('arm/'+site.line+'/'+site.build)}
+     $('sites').append(btn)
+   }
+   for(const btn of $('sites').children){
+     btn.disabled=!!(p.error||p.frame||p.armed)
+     btn.className=btn.id==='line-'+f?.line?'hit':''
+   }
+ }
+ const enabled={clear:p.armed,arm:!p.error&&!p.frame&&!p.armed,resume:!!p.frame,canary:s.share===0,promote:s.share===10,rollback:s.share>0}
  for(const b of $('controls').children){b.disabled=!enabled[b.id];b.className=b.disabled?'':'action'}
  if(Date.now()>noticeUntil)$('error').textContent=''
  }catch(e){$('health').textContent='Stale data';$('error').textContent=e.message;for(const b of $('controls').children)b.disabled=true}
