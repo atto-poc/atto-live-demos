@@ -45,6 +45,6 @@ This runs steps 1 to 6 over MCP and fails if any of them does not hold. CI runs 
 ## What this does and does not show
 
 - The program is compiled ahead of time by `atto-llvm` with `--emit-debug-probes`. Every line already has a dormant guard. Nothing is injected, patched or compiled while it runs.
-- Such a build is slower. Programs made of tiny functions, like this one, run at roughly a fifth of their normal speed. Loops with real work lose little. See [the measurements](https://github.com/atto-lang/atto-source.llvm/blob/21e574accc5b903a510075fe54fa26fdd8e39563/docs/DEBUG_LINE_PROBES.md).
+- Such a build is slower. Programs made of tiny functions, like this one, run at roughly a fifth of their normal speed. Loops with real work lose little. See [the measurements](https://github.com/atto-lang/atto-source.llvm/blob/fc987d7ad461e991ab630c1a903f18e6294154f8/docs/DEBUG_LINE_PROBES.md).
 - Only the LLVM compiler does this so far, and only for `int` and `bool` variables.
 - The socket is private to your user. Anyone who can use it can pause this program.
