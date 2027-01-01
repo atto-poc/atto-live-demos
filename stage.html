@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AttoLang • Live checkout</title>
+<style>
+*{box-sizing:border-box}body{background:#10121a;color:#f7f6ff;font:17px system-ui;margin:4vh auto;width:min(1120px,92%)}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}strong{font-size:24px}i{color:#ff619a}small,label,pre,em{font:15px/1.6 monospace;color:#b3b9d2}em{color:#69e5ca}h1{font-size:clamp(30px,5vw,62px);letter-spacing:-.05em;margin:4vh 0 2vh}nav{justify-content:start;margin:24px 0}button{font:bold 16px system-ui;color:white;background:#292d40;border:1px solid #444861;padding:12px 18px;border-radius:9px;cursor:pointer}button:hover{border-color:white}button.active,.action{background:#ff80ad;color:#191220;border-color:transparent}button:disabled{opacity:.35;cursor:default}article{background:#191c29;border:1px solid #303448;border-radius:16px;padding:22px;flex:1;min-width:0}b{display:block;font-size:clamp(23px,3vw,40px);font-variant-numeric:tabular-nums}section{display:grid;grid-template-columns:1.45fr 1fr;gap:14px;margin:14px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:0}#bars{display:flex;align-items:end;gap:3px;height:125px;margin:18px 0;border-bottom:1px solid #484e66}span{width:1.5%;border-radius:3px 3px 0 0}#error{color:#ff9a9a}footer{margin-top:20px} @media(max-width:760px){section{grid-template-columns:1fr}.row article{flex:1 1 40%}body{font-size:15px}article{padding:14px}}
+</style>
+<header><strong><i>▲</i> AttoLang &nbsp; / &nbsp; Live demos</strong><em id="health">Connecting…</em></header>
+<nav><button id="one">01 &nbsp; Hot upgrade</button><button id="two">02 &nbsp; Agent debugging</button></nav>
+<h1 id="title"></h1>
+<div class="row"><article><label>Receipts</label><b id="count">—</b></article><article><label>Orders / s</label><b id="rate">—</b></article><article><label>Failed requests</label><b id="failed">—</b></article><article><label id="metric"></label><b id="value">—</b></article></div>
+<section><article><div class="row"><strong>Checkout traffic</strong><small>Last 60 seconds</small></div><div id="bars"></div><small>Mint · v1 &nbsp; / &nbsp; Pink · v2 target share</small><pre id="detail"></pre></article>
+<article><strong id="side"></strong><pre id="log"></pre></article></section>
+<div class="row" id="controls"></div><p role="alert" id="error"></p>
+<footer><small>LOCAL REHEARSAL &nbsp; / &nbsp; Node.js · synthetic orders · no production connection</small></footer>
+<script>
+const $=id=>document.getElementById(id)
+let debug=false, busy=false
+function select(d){
+ debug=d
+ $('one').className=d?'':'active';$('two').className=d?'active':''
+ $('title').textContent=d?'Why did $50 incur shipping?':'Change shipping under load.'
+ $('metric').textContent=d?'Probe':'v2 traffic'
+ $('side').textContent=d?'Debug order · separate flow':'Release history · UTC'
+ $('controls').replaceChildren()
+ for(const [id,name] of d?[['arm','Arm breakpoint'],['resume','Resume order']]:[['canary','Send 10% to v2'],['promote','Promote to 100%'],['rollback','Roll back to v1']]){
+  const button=document.createElement('button');button.id=id;button.textContent=name;button.onclick=()=>refresh(id);button.disabled=true;$('controls').append(button)
+ }
+ $('log').textContent=$('value').textContent='…'
+ refresh()
+}
+$('one').onclick=()=>select(false);$('two').onclick=()=>select(true)
+async function refresh(action='status'){
+ if(busy){if(action!=='status')setTimeout(()=>refresh(action),100);return}
+ busy=true
+ try{
+ const r=await fetch('/'+action,{method:'POST',headers:{'X-Stage':'1'},signal:AbortSignal.timeout(2000)})
+ const s=await r.json()
+ if(!r.ok)throw Error(s.error)
+ $('health').textContent='● Connected  /  PID '+s.pid
+ $('count').textContent=s.received.toLocaleString();$('rate').textContent=s.samples.at(-1)?.[0]??'—';$('failed').textContent=s.failures
+ const p=s.debug
+ $('value').textContent=debug?(p.frame?'Paused':p.armed?'Armed':'Running'):s.share+'%'
+ $('bars').replaceChildren(...s.samples.map(([n,v])=>{const bar=document.createElement('span');bar.style.height=Math.min(100,n*4)+'%';bar.style.background='linear-gradient(to top,#ff80ad '+v+'%,#69e5ca '+v+'%)';bar.title=n+' receipts · '+v+'% v2 target';return bar}))
+ $('detail').textContent=s.latest?'$45 order #'+s.latest.id+'  /  '+s.latest.version+'  /  shipping $'+s.latest.shipping/100+'\n'+s.v2Orders+' orders served by v2':'Waiting…'
+ $('log').textContent=debug?(p.frame?JSON.stringify(p.frame,null,2)+'\nAuto-resume after 30s':'Free shipping from $50\nLast charge $'+p.lastCharge/100+'\nCompleted '+p.completed):s.events.join('\n')
+ const enabled={arm:!p.frame&&!p.armed,resume:!!p.frame,canary:s.share===0,promote:s.share===10,rollback:s.share>0}
+ for(const b of $('controls').children){b.disabled=!enabled[b.id];b.className=b.disabled?'':'action'}
+ $('error').textContent=''
+ }catch(e){$('health').textContent='Stale data';$('error').textContent=e.message;for(const b of $('controls').children)b.disabled=true}
+ finally{busy=false}
+}
+select(false);setInterval(()=>refresh(),400)
+</script></html>
