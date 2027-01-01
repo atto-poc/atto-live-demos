@@ -1,4 +1,4 @@
-import {readFileSync as read} from 'node:fs'
+import {existsSync,readFileSync as read} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
@@ -7,7 +7,9 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 export const backend=process.env.ATTO_BACKEND||'rs'
 if(!['rs','js','forge','llvm','mini','cranelift','net','java','wasmtime'].includes(backend))throw Error('Unknown backend')
 const folder=['rs','js'].includes(backend)?'compiled':'.build/'+backend
-const manifest=JSON.parse(read(new URL(folder+'/'+backend+'.json',root)))
+const manifestFile=new URL(folder+'/'+backend+'.json',root)
+if(!existsSync(manifestFile))throw Error('No '+backend+' build. Run bash tools/ci.sh '+backend)
+const manifest=JSON.parse(read(manifestFile))
 export async function load(key,stop){
   if(!['v1','v2','debug'].includes(key))throw Error('Unknown fixture')
   const entry=manifest.entries[key]
@@ -65,7 +67,7 @@ export async function load(key,stop){
 }
 // One bounded, stateless request. Used both in process and over stdin.
 export function quote(guest,cents){return {shipping:guest.price(cents),build:guest.id}}
-if(import.meta.main){
+async function answer(){
   const chunks=[]
   let size=0
   for await(const chunk of process.stdin){
@@ -74,13 +76,19 @@ if(import.meta.main){
     chunks.push(chunk)
   }
   const input=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks)))
-  const {provider,requestId,command}=input
-  const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===keys
+  const {provider,requestId,command}=input??{}
+  const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.split(',').length&&keys.split(',').every(k=>Object.hasOwn(x,k))
   if(!exact(input,'command,provider,requestId')||!exact(command,'operation,payload,schemaVersion')||
-     !exact(command.payload,'cents,version'))throw Error('Invalid envelope')
-  if(!/^[a-z0-9-]{1,64}$/i.test(requestId)||typeof requestId!=='string'||provider!=='local'||command.schemaVersion!=='atto.worker-command.v1'||
-    command.operation!=='shipping'||!['v1','v2'].includes(command.payload.version)) throw Error('Invalid shipping request')
-  console.log(JSON.stringify({provider,requestId,ok:true,operation:'shipping',result:quote(await load(command.payload.version),command.payload.cents)}))
+     !exact(command.payload,'cents,version'))throw Error('Invalid shipping request')
+  if(typeof requestId!=='string'||!/^[a-z0-9-]{1,64}$/i.test(requestId)||provider!=='local'||command?.schemaVersion!=='atto.worker-command.v1'||
+    command.operation!=='shipping'||!['v1','v2'].includes(command.payload?.version)) throw Error('Invalid shipping request')
+  return {provider,requestId,ok:true,operation:'shipping',result:quote(await load(command.payload.version),command.payload.cents)}
+}
+if(import.meta.main){
+  const reply=await answer().catch(e=>({ok:false,error:e instanceof SyntaxError?'Invalid JSON':e.message}))
+  if(!reply.ok)process.exitCode=1
+  console.log(JSON.stringify(reply))
+
 }
 export const identity={
   compiler:backend+'@'+manifest.origin,

@@ -1,5 +1,17 @@
 import {DatabaseSync} from 'node:sqlite'
 import {load,quote,backend} from '../lambda/pricing.mjs'
+// One coordinator per ledger. Two would collide on receipt numbers and fail every order.
+// SQLite releases the lock when the process ends, even after a crash.
+const claims=[]
+export function claim(path){
+  const lock=new DatabaseSync(path+'.lock')
+  try{lock.exec('BEGIN EXCLUSIVE')}
+  catch(e){
+    lock.close()
+    throw e.errcode===5?Error('Another stage is using '+path+'. Stop it or set DEMO_DIR'):e
+  }
+  claims.push(lock)
+}
 export async function checkout(path){
   const versions={v1:await load('v1'),v2:await load('v2')}
   if(versions.v1.price(4500)!==500||versions.v2.price(4500)!==0)throw Error('Release check failed')

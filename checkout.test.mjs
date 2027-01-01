@@ -23,6 +23,6 @@ test('standalone pricing only accepts the exact bounded envelope',()=>{
   for(const input of [JSON.stringify({...valid,extra:1}),JSON.stringify({...valid,requestId:2}),JSON.stringify(valid)+' '.repeat(2048)]){
     const p=spawnSync(process.execPath,['lambda/pricing.mjs'],{input})
     assert.notEqual(p.status,0)
-    assert.equal(p.stdout.length,0)
+    assert.equal(JSON.parse(p.stdout).ok,false)
   }
 })

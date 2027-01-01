@@ -2,7 +2,7 @@
 
 **Two minutes.** The advertised policy says free shipping from $50. A separate synthetic order totals $55. Can an agent find the reason while other orders keep moving?
 
-Start the [stage](../../README.md), select Agent debugging and register this local stdio server in your MCP client. Replace the absolute path. Omit --control for read-only inspection and operate the dashboard yourself.
+Start the [stage](../../README.md), select Agent debugging and register this local stdio server in your MCP client. Replace the absolute path. Omit --control for read-only inspection and operate the dashboard yourself. That removes the tools, not the access: an agent that can run shell commands can still reach the control API.
 
 ```json
 {
