@@ -1,0 +1,44 @@
+name: Live tooling integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/tool-integration]
+    paths:
+      - '.github/workflows/integration.yml'
+      - 'tools/integration.mjs'
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-index.rs
+            revision: 96e34715411bae38fa7e1973544b2624d8d66dc6
+          - repo: atto-debugger.rs
+            revision: c2e542e21f143aa5ff97b3df1597349acf15974a
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Build and verify pinned public tool
+        env:
+          TOOL: ${{ matrix.repo }}
+          REV: ${{ matrix.revision }}
+        run: |
+          git init -q .build/tool
+          git -C .build/tool fetch --depth 1 "https://github.com/atto-lang/$TOOL.git" "$REV"
+          git -C .build/tool checkout -q --detach "$REV"
+          test "$(git -C .build/tool rev-parse HEAD)" = "$REV"
+          if [[ $TOOL == atto-index.rs ]]; then
+            (cd .build/tool && cargo test --lib session_visibility_and_expiry && cargo build --bin atto-index)
+          else
+            (cd .build/tool && cargo test -p atto-debug --bin atto-debug && cargo build -p atto-debug --bin atto-debug)
+          fi
+          node tools/integration.mjs
