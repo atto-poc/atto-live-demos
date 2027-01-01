@@ -70,3 +70,7 @@ For each new presentation add a folder in demos/ containing the question, cue sh
 ## Verified run · 1 January 2027
 
 [Run 53195320484](https://github.com/atto-poc/atto-live-demos/actions/runs/53195320484) at [d330c1a](https://github.com/atto-poc/atto-live-demos/commit/d330c1a3a9716d12405a85cabd0b555ca6ca6495) passed all nine jobs. Each passed five tests covering canary distribution and reversal, lease expiry, live MCP and traffic, durable restart and stale-writer rejection, and a standalone pricing invocation. The JS job also operated the controls in Chrome and checked narrow-screen overflow. The rs job attached the upstream Rust MCP server over ADP and read the stopped order. These results cover the listed fixtures and local transports, with no Unix socket or production deployment qualification.
+
+## Contributing
+
+`main` takes changes through pull requests only, from people and agents alike. Run `node --test` first, then wait for both CI workflows to pass. The code is under the [MIT license](license.md).
