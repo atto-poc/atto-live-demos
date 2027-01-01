@@ -1,15 +1,16 @@
 # AttoLang live demos
 
-Run two presentations against **compiled Atto checkout code**. The stateful host coordinates traffic, the stateless guest calculates shipping, and the debugger pauses a separate order while sales continue.
+Run three presentations against **compiled Atto checkout code**. The stateful host coordinates traffic, the stateless guest calculates shipping, and the debugger pauses a separate order while sales continue.
 
 | Presentation | Audience question |
 | --- | --- |
 | [01 · Hot upgrade](demos/01-hot-upgrade/) | Can a $45 order gain free shipping without losing its place in the ledger? |
 | [02 · Agent debugging](demos/02-agent-debug/) | Why does a customer who qualifies for free shipping pay $55 on a $50 order? |
+| [03 · Live breakpoints](demos/03-live-breakpoints/) | Why do some members pay full shipping, and can an agent find out in the running process? |
 
 ## Start a show
 
-Use Node.js 24.2+ on Linux or macOS. The repository includes the compiled Rust-backend Wasm and JS guests. No package installation is needed for these two.
+Use Node.js 24.2+ on Linux or macOS. The repository includes the compiled Rust-backend Wasm and JS guests. No package installation is needed for the first two. Demo 03 builds its own tools, see its page.
 
 ```sh
 git clone https://github.com/atto-poc/atto-live-demos.git
