@@ -29,7 +29,7 @@ git diff --exit-code -- compiled
 ATTO_BACKEND=$backend node --test
 if [[ $backend == rs ]]; then
   fetch atto-debugger.rs
-  (cd .build/atto-debugger.rs && cargo build --bin atto-debug)
+  (cd .build/atto-debugger.rs && cargo build -p atto-debug --bin atto-debug)
   export DEMO_DIR="$(mktemp -d)" ADP_PORT=17420
   node live.mjs &
   pid=$!

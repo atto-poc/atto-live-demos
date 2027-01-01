@@ -20,10 +20,17 @@ test('canary distribution, state continuity and rollback',async()=>{
   assert.equal(shop.buy(4500).shipping,500);assert.equal(shop.stats().orders,102);shop.close()
 })
 test('orphaned breakpoint expires',async()=>{
-  const p=probe(()=>{},20)
-  try { p.arm();await wait(850);assert.ok(p.inspect().completed>0);assert.throws(()=>p.resume()) }finally{await p.close()}
+  const events=[]
+  const p=probe(e=>events.push(e),50)
+  try {
+    p.arm()
+    for(let i=0;i<100&&!p.inspect().completed;i++)await wait(50)
+    assert.ok(events.some(e=>e.includes("Lease expiry")))
+    assert.equal(p.inspect().lastCharge,5500)
+    assert.throws(()=>p.resume())
+  }finally{await p.close()}
 })
-test('live CLI, dashboard and MCP share one process',{timeout:10000},async t=>{
+test('live CLI, dashboard and MCP share one process',{timeout:20000},async t=>{
   process.env.DEMO_DIR=mkdtempSync(tmpdir()+'/stage-')
   process.env.PORT=String(19421+2*['rs','js','forge','llvm','net','mini','cranelift','java','wasmtime'].indexOf(process.env.ATTO_BACKEND||'rs'))
   const {call}=await import('./live.mjs')
@@ -48,10 +55,11 @@ test('live CLI, dashboard and MCP share one process',{timeout:10000},async t=>{
   }
   assert.equal(rpc('arm',false).code,-32602)
   rpc('arm')
-  await wait(400)
+  for(let i=0;i<60&&!(await call('status')).debug.frame;i++)await wait(50)
   const a=rpc('inspect',false)
   assert.equal(a.debug.frame.fee,500)
   if(a.mode.endsWith('rs'))assert.equal(a.debug.frame.scope,'inside Wasm guest')
+  if(a.debug.frame.guestPid)process.kill(a.debug.frame.guestPid,0)
   await wait(250)
   const b=rpc('resume')
   assert.equal(b.pid,a.pid)

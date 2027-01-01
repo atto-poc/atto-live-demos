@@ -25,7 +25,13 @@ if(['rs','wasmtime'].includes(backend)){
   }
 }else if(backend==='js'){
   const {compileCheckedI32GuardedV1}=await import(pathToFileURL(root+'/src/checked-i32-guarded-v1.mjs'))
-  compile=src=>compileCheckedI32GuardedV1(src)
+  compile=(src,key)=>{
+    const code=compileCheckedI32GuardedV1(src)
+    if(key!=='debug')return code
+    const marked=code.replace('main(v0)','main(v0,stop)').replace('return (5n);','stop(v0,5n);return (5n);')
+    if(!marked.includes('stop(v0,5n)'))throw Error('Missing debug branch')
+    return marked
+  }
 }
 const manifest={backend,origin,entries:{}}
 for(const key of ['v1','v2','debug']){
@@ -37,8 +43,9 @@ for(const key of ['v1','v2','debug']){
   if(backend==='wasmtime'){
     write(output+'.wasm',Buffer.from(compile(source),'base64'))
     run('bash',['tools/native.sh',backend,root,resolve(path),resolve(output)],{stdio:'inherit'})
-  }else if(compile)write(output,compile(source))
+  }else if(compile)write(output,compile(source,key))
   else run('bash',['tools/native.sh',backend,root,resolve(path),resolve(output)],{stdio:'inherit'})
   manifest.entries[key]={path,source:hash(source),output,artifact:hash(read(output))}
+  if(backend==='net')manifest.entries[key].assembly=hash(read(output+'.net/Program.dll'))
 }
 write(out+'/'+backend+'.json',JSON.stringify(manifest,null,2)+'\n')

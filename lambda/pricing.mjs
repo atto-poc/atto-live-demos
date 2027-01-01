@@ -12,6 +12,7 @@ export async function load(key,stop){
   const entry=manifest.entries[key]
   const file=new URL(entry.output,root)
   const bytes=read(file)
+  if(backend==='net'&&hash(read(fileURLToPath(file)+'.net/Program.dll'))!==entry.assembly)throw Error('Assembly mismatch')
   if(manifest.backend!==backend||hash(bytes)!==entry.artifact||hash(read(new URL(entry.path,root)))!==entry.source)
     throw Error('Stale '+key+' build. Recompile before running.')
   let invoke
@@ -31,7 +32,7 @@ export async function load(key,stop){
     }
   }else if(backend==='js'){
     const guest=await import(file)
-    invoke=cents=>Number(guest.main(BigInt(cents)))
+    invoke=cents=>Number(guest.main(BigInt(cents),(amount,dollars)=>stop?.({subtotal:Number(amount),fee:Number(dollars)*100,scope:'inside emitted JS',site:entry.path+':5'})))
   }else{
     invoke=()=>{
       const runner=backend==='wasmtime'?fileURLToPath(new URL('.build/atto-source.wasmtime/aot-host/run/target/debug/oreslang-aot-run',root)):fileURLToPath(file)
@@ -46,11 +47,11 @@ export async function load(key,stop){
       return p.status
     }
   }
-  return {id:entry.artifact,price(cents){
+  return {id:entry.assembly??entry.artifact,price(cents){
     if(cents!==(key==='debug'?5000:4500))throw Error('Outside compiled fixture')
     const fee=invoke(cents)*100
     if(![0,500].includes(fee))throw Error('Invalid shipping quote')
-    if(backend!=='rs'&&stop)stop({subtotal:cents,fee,site:entry.path,scope:'host after guest return'})
+    if(backend==='wasmtime'&&stop)stop({subtotal:cents,fee,site:entry.path,scope:'host after guest return'})
     return fee
   }}
 }
@@ -67,7 +68,7 @@ if(import.meta.main){
 export const identity={
   compiler:backend+'@'+manifest.origin,
   profile:backend==='rs'?'wasm':backend==='js'?'js':'native',
-  artifact:manifest.entries.debug.artifact,
+  artifact:manifest.entries.debug.assembly??manifest.entries.debug.artifact,
   file:manifest.entries.debug.path,
-  line:backend==='rs'?9:1
+  line:backend==='rs'?9:backend==='js'?5:1
 }
