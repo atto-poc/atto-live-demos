@@ -332,9 +332,16 @@ describe('live checkout',{concurrency:['rs','js'].includes(backend)?4:1,timeout:
     await until(async()=>(await status(box)).received>hit.received,'traffic during pause')
     owner.s.destroy()
     await until(async()=>(await status(box)).debug.completed>hit.debug.completed,'automatic release')
-    assert.equal((await cmd(peer,'arm')).type,'breakpoint')
-    await until(async()=>(await cmd(peer,'inspect')).state.frame?.line===line,'second session hit')
-    assert.equal((await cmd(peer,'resume')).type,'breakpoint')
+    const patch={id:'checkout',sites:[{by:'line',value:{file,line}}],action:{type:'break',hold_ms:30000},
+      cohort:{type:'all'},sample_every:1,on_detach:'revert',ttl_secs:60}
+    assert.equal((await peer.ask('apply',{patch:{...patch,when:'false'}})).type,'error')
+    assert.equal((await peer.ask('apply',{patch})).type,'applied')
+    let stop
+    await until(async()=>(stop=(await peer.ask('stops',{})).stops[0]),'second session hit')
+    assert.equal(stop.line,line)
+    assert.equal(stop.fields.subtotal,5000)
+    assert.equal((await peer.ask('resume',{stop_id:stop.id+1})).type,'error')
+    assert.equal((await peer.ask('resume',{stop_id:stop.id})).type,'resumed')
     assert.equal((await cmd(peer,'resume')).type,'error')
   })
   test('ADP is read-only, renews on ping and drops malformed input',async t=>{
