@@ -9,7 +9,7 @@ define actor Lane as
         fi
         let fee = 500;
         if member && subtotal < 4900 then
-            fee = 250;
+            set fee <- 250;
         fi
         return fee;
     }
@@ -26,7 +26,7 @@ define actor Lane as
 
     receive(ActorMail<int> mail): void {
         val int amount = self.price_batch(mail.value, 4800, false);
-        self.handle_state(critical-write |s| -> { s.revenue = s.revenue + amount; });
+        self.handle_state(critical-write |s| -> { set s.revenue <- s.revenue + amount; });
         stdio.println(self.handle_state(critical-read |s| -> s.revenue));
         return;
     }
