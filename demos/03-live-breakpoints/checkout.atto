@@ -1,7 +1,7 @@
 // Three checkout lanes. Each lane is an actor that prices a batch of orders.
 // A batch of size n holds 2^n orders. It splits in two until one order is left.
 define actor Lane as
-    let int revenue = 0;
+    state { let int revenue = 0; }
 
     shipping(int subtotal, bool member): int {
         if subtotal > 5000 then

@@ -23,7 +23,7 @@ jobs:
           - repo: atto-debugger.rs
             revision: bcaa2d12ede098ce3c22d725ccc8b4ce11ac2b53
           - repo: atto-debugger.rs
-            revision: 600b2cf5575a75a1a9ee07d7e412f5e40a0660ce
+            revision: 5e5788b2485ac7738805307f0e113819585d6bed
             interface: typed
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
