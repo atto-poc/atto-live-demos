@@ -1,0 +1,43 @@
+// Three checkout lanes. Each lane is an actor that prices a batch of orders.
+// A batch of size n holds 2^n orders. It splits in two until one order is left.
+define actor Lane as
+    state { let int revenue = 0; }
+
+    shipping(int subtotal, bool member): int {
+        if subtotal > 5000 then
+            return 0;
+        fi
+        let fee = 500;
+        if member && subtotal < 4900 then
+            set fee <- 250;
+        fi
+        return fee;
+    }
+
+    price_batch(int size, int subtotal, bool member): int {
+        if size == 0 then
+            val int fee = self.shipping(subtotal, member);
+            return subtotal + fee;
+        fi
+        val int left = self.price_batch(size - 1, subtotal, member);
+        val int right = self.price_batch(size - 1, subtotal + size, !member);
+        return left + right;
+    }
+
+    receive(ActorMail<int> mail): void {
+        val int amount = self.price_batch(mail.value, 4800, false);
+        self.handle_state(critical-write |s| -> { set s.revenue <- s.revenue + amount; });
+        stdio.println(self.handle_state(critical-read |s| -> s.revenue));
+        return;
+    }
+end
+
+pub fnc main(): int {
+    val a = spawn Lane();
+    val b = spawn Lane();
+    val c = spawn Lane();
+    a.send(37);
+    b.send(37);
+    c.send(37);
+    return 0;
+}

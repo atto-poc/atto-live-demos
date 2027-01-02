@@ -1,15 +1,16 @@
 # AttoLang live demos
 
-Run two presentations against **compiled Atto checkout code**. The stateful host coordinates traffic, the stateless guest calculates shipping, and the debugger pauses a separate order while sales continue.
+Run three presentations against **compiled Atto checkout code**. The stateful host coordinates traffic, the stateless guest calculates shipping, and the debugger pauses a separate order while sales continue.
 
 | Presentation | Audience question |
 | --- | --- |
 | [01 · Hot upgrade](demos/01-hot-upgrade/) | Can a $45 order gain free shipping without losing its place in the ledger? |
 | [02 · Agent debugging](demos/02-agent-debug/) | Why does a customer who qualifies for free shipping pay $55 on a $50 order? |
+| [03 · Live breakpoints](demos/03-live-breakpoints/) | Why do some members pay full shipping, and can an agent find out in the running process? |
 
 ## Start a show
 
-Use Node.js 24.2+ on Linux or macOS. The repository includes the compiled Rust-backend Wasm and JS guests. No package installation is needed for these two.
+Use Node.js 24.2+ on Linux or macOS. The repository includes the compiled Rust-backend Wasm and JS guests. No package installation is needed for the first two. Demo 03 builds its own tools, see its page.
 
 ```sh
 git clone https://github.com/atto-poc/atto-live-demos.git
@@ -96,4 +97,4 @@ unset token
 
 For MCP use `atto-debug mcp tcp:127.0.0.1:7420 --allow-mutation` with the same client environment. Keep one connection open. Use debug_set_breakpoint with file and line, debug_stopped, debug_continue or debug_clear_breakpoint. Only declared sites work. A pending stop expires after 60 seconds and a hit pauses for at most 30 seconds. Disconnect releases both. This token gates ADP control only. Local observers can still read demo state. This is a dedicated worker in the demo host, with no guest JIT.
 
-The [native debugger draft](https://github.com/atto-lang/atto-debugger.rs/pull/38) uses typed ADP commands instead. With that revision use `break demos/02-agent-debug/debug.probe.atto:4`, `stops` and `resume`. MCP uses debug_break with a single full FILE:LINE selector in sites, debug_stops with wait_ms=0 and debug_resume with the returned stop_id. The checkout adapter supports unconditional one-shot stops with the default hold. It rejects predicates, stepping and blocking waits. Each connection targets one loaded checkout build.
+The [native debugger](https://github.com/atto-lang/atto-debugger.rs/pull/38) uses typed ADP commands instead. With that revision use `break demos/02-agent-debug/debug.probe.atto:4`, `stops` and `resume`. MCP uses debug_break with a single full FILE:LINE selector in sites, debug_stops with wait_ms=0 and debug_resume with the returned stop_id. The checkout adapter supports unconditional one-shot stops with the default hold. It rejects predicates, stepping and blocking waits. Each connection targets one loaded checkout build.
